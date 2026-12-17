@@ -2,7 +2,7 @@
 
 Top-down 2D multiplayer RTS made with Godot 4.8.
 
-The current build is a networked prototype. Each player starts with a stockpile, 4 workers, 3 soldiers and some trees, rocks, berry bushes and metal veins nearby. Workers gather wood, stone, food and metal and carry it to the stockpile; soldiers fight. The resource count is shown top left. The host's server decides everything, and the clients see the positions it sends.
+The current build is a networked prototype. Each player starts with 8 workers and 3 soldiers, next to trees, rocks, berry bushes and metal veins, and no buildings. Use the build menu at the bottom (everything is free for now) to place a lumber camp, quarry, mine, food gatherer or storage; selected workers build it block by block. Buildings are walled enclosures (wall blocks and a door): your units go in and out through your door, enemies have to break the door or a wall first. Workers gather and carry the goods into the matching camp; soldiers fight. The top bar shows what is in your storage; goods in camps don't count until a cart brings them there. A cart appears in each storage 2 s after it is finished and hauls from your camps on its own. The map is 1920 x 1080 and the camera starts on your units.
 
 ## Setup (each PC, Windows)
 
@@ -35,6 +35,10 @@ The current build is a networked prototype. Each player starts with a stockpile,
 | Right click (ground) | Move selected units |
 | Right click (enemy) | Attack that unit |
 | Right click (tree, rock, bush, metal vein) | Workers gather it; others walk there |
-| Right click (your stockpile) | Workers drop what they carry |
+| Right click (enemy wall or door) | Attack that block (doors are weaker) |
+| Right click (camp, own or enemy) with a cart | Priority pickup (stealing needs a breach), then back to its loop |
+| Right click (inside your storage, or a camp for that resource) | Workers drop what they carry now, then stay idle |
+| Right click (a wall block of your unfinished or damaged building) | Workers build or repair it |
+| Build menu button, then left click | Place a building (Shift+click to place more, right click or Esc to cancel) |
 | WASD / arrows | Pan camera |
 | Mouse wheel | Zoom |
