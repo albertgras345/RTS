@@ -1,10 +1,9 @@
 extends SceneTree
 ## Barracks test: hosts a match (no clients) on a free port and plays it fast.
 ## Run: godot --headless --path . -s tests/test_barracks.gd
-##  1. A finished barracks adds 5 troops 4 s later (not before): 2 sword,
-##     1 spear, 2 bow.
-##  2. A barracks troop that dies is replaced 10 s later (not before), with
-##     the same weapon.
+##  1. A finished barracks adds 5 troops 4 s later (not before), with no
+##     weapon, armour or shield.
+##  2. A barracks troop that dies is replaced 10 s later (not before).
 
 const BARRACKS_ID := 6
 const TIME_SCALE := 4.0
@@ -61,7 +60,8 @@ func _process(delta: float) -> bool:
 			elif _time - _mark > 4.5:
 				_check(_workers() == _start_workers + 5, "5 troops after 4 s, got %d" % (_workers() - _start_workers))
 				var counts := _weapons()
-				_check(counts == [0, 2, 1, 2], "2 sword, 1 spear, 2 bow, got %s" % str(counts))
+				_check(counts == [5, 0, 0, 0], "5 unarmed troops, got %s" % str(counts))
+				_check(_naked(), "no armour or shield")
 				var victim := _house_worker()
 				_killed_weapon = victim.weapon if victim else -1
 				_kill(victim)
@@ -71,7 +71,7 @@ func _process(delta: float) -> bool:
 				_check(_workers() == _start_workers + 4, "dead troop stays dead before 10 s")
 			elif _time - _mark > 11.0:
 				_check(_workers() == _start_workers + 5, "troop replaced after 10 s, got %d" % (_workers() - _start_workers))
-				_check(_weapons() == [0, 2, 1, 2], "replacement has the same weapon, got %s" % str(_weapons()))
+				_check(_weapons() == [5, 0, 0, 0] and _naked(), "replacement is unarmed too, got %s" % str(_weapons()))
 				return _finish()
 	if _time > TIMEOUT:
 		_check(false, "timed out in phase %d" % _phase)
@@ -117,6 +117,13 @@ func _kill(unit: Unit) -> void:
 	_check(unit != null, "a worker to kill")
 	if unit:
 		unit.take_damage(10000, null)
+
+
+func _naked() -> bool:
+	for unit in _troops():
+		if unit.has_meta("home") and (unit.armor != Equipment.Armor.NONE or unit.shield != Equipment.Shield.NONE):
+			return false
+	return true
 
 
 func _check(ok: bool, what: String) -> void:

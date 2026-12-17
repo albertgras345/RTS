@@ -32,17 +32,9 @@ func store(type: ResourceNode.Type, amount: int) -> void:
 	received.emit(owner_peer, type, amount)
 
 
-func _draw_contents(inner: Rect2) -> void:
-	if not is_complete:
-		return
-	# One heap per resource, in its own corner of the floor, growing with
-	# the amount stored.
-	var half := inner.size / 2.0
+func label() -> String:
+	var text := "Storage"
 	for type in stored.size():
-		if stored[type] <= 0:
-			continue
-		var corner := inner.position + Vector2(type % 2, type / 2) * half
-		var size := clampf(6.0 + stored[type] / 8.0, 6.0, minf(half.x, half.y) - 6.0)
-		var rect := Rect2(corner + (half - Vector2(size, size)) / 2.0, Vector2(size, size))
-		draw_rect(rect, ResourceNode.TYPE_COLOURS[type])
-		draw_rect(rect, ResourceNode.TYPE_COLOURS[type].darkened(0.4), false, 1.5)
+		if stored[type] > 0:
+			text += "\n%s %d" % [ResourceNode.TYPE_NAMES[type], stored[type]]
+	return text

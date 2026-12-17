@@ -48,22 +48,19 @@ func take(type: ResourceNode.Type, amount: int) -> int:
 	return taken
 
 
+const NAMES: Array[String] = ["Lumber camp", "Quarry", "Food gatherer", "Mine"]
+
+
+func label() -> String:
+	var text: String = NAMES[accepts] if accepts >= 0 and accepts < NAMES.size() else "Camp"
+	for type in stored.size():
+		if stored[type] > 0:
+			text += "\n%s %d" % [ResourceNode.TYPE_NAMES[type], stored[type]]
+	return text
+
+
 func total() -> int:
 	var sum := 0
 	for amount in stored:
 		sum += amount
 	return sum
-
-
-func _draw_contents(inner: Rect2) -> void:
-	if accepts != ANY:
-		# Tint the floor with the resource colour so camps are easy to tell apart.
-		draw_rect(inner, Color(ResourceNode.TYPE_COLOURS[accepts], 0.35))
-	# A small heap per resource type, growing with the amount.
-	var slot := inner.size.x / ResourceNode.TYPE_NAMES.size()
-	for type in stored.size():
-		if stored[type] <= 0:
-			continue
-		var size := clampf(4.0 + stored[type] / 10.0, 4.0, minf(slot, inner.size.y) - 4.0)
-		var centre := inner.position + Vector2(slot * (type + 0.5), inner.size.y - size / 2.0 - 2.0)
-		draw_rect(Rect2(centre - Vector2(size, size) / 2.0, Vector2(size, size)), ResourceNode.TYPE_COLOURS[type])
