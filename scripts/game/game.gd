@@ -9,11 +9,16 @@ signal stock_changed(stock: PackedInt32Array)
 
 const UNIT_SCENE := preload("res://scenes/units/unit.tscn")
 const WORKER_SCENE := preload("res://scenes/units/worker.tscn")
-const ARCHER_SCENE := preload("res://scenes/units/archer.tscn")
 const RESOURCE_SCENE := preload("res://scenes/economy/resource_node.tscn")
 const STOCKPILE_SCENE := preload("res://scenes/buildings/stockpile.tscn")
-const SOLDIERS_PER_PLAYER := 3
-const ARCHERS_PER_PLAYER := 2
+## Each player's starting troops: [weapon, armour, shield, offset from the base].
+const STARTING_TROOPS := [
+	[Equipment.Weapon.SWORD, Equipment.Armor.LEATHER, Equipment.Shield.ROUND, Vector2(50, 50)],
+	[Equipment.Weapon.SWORD, Equipment.Armor.LEATHER, Equipment.Shield.ROUND, Vector2(78, 50)],
+	[Equipment.Weapon.SPEAR, Equipment.Armor.LEATHER, Equipment.Shield.ROUND, Vector2(106, 50)],
+	[Equipment.Weapon.BOW, Equipment.Armor.LEATHER, Equipment.Shield.NONE, Vector2(64, 78)],
+	[Equipment.Weapon.BOW, Equipment.Armor.NONE, Equipment.Shield.NONE, Vector2(92, 78)],
+]
 const WORKERS_PER_PLAYER := 4
 ## Resource layout around each base: [type, offset from the base].
 const BASE_RESOURCES := [
@@ -70,18 +75,17 @@ func _add_player(peer_id: int) -> void:
 		node.position = base + entry[1]
 		resources.add_child(node, true)
 
-	for i in SOLDIERS_PER_PLAYER:
-		_spawn_unit(UNIT_SCENE, peer_id, team, base + Vector2(50 + i * 28, 50))
-	for i in ARCHERS_PER_PLAYER:
-		_spawn_unit(ARCHER_SCENE, peer_id, team, base + Vector2(64 + i * 28, 78))
+	for loadout: Array in STARTING_TROOPS:
+		var troop: Unit = UNIT_SCENE.instantiate()
+		troop.equip(loadout[0], loadout[1], loadout[2])
+		_spawn_unit(troop, peer_id, team, base + loadout[3])
 	for i in WORKERS_PER_PLAYER:
-		var worker: Worker = _spawn_unit(WORKER_SCENE, peer_id, team, base + Vector2(-40 + i * 24, 45))
+		var worker: Worker = _spawn_unit(WORKER_SCENE.instantiate(), peer_id, team, base + Vector2(-40 + i * 24, 45))
 		worker.deposited.connect(_on_deposited)
 	_send_stock(peer_id)
 
 
-func _spawn_unit(scene: PackedScene, peer_id: int, team: int, pos: Vector2) -> Unit:
-	var unit: Unit = scene.instantiate()
+func _spawn_unit(unit: Unit, peer_id: int, team: int, pos: Vector2) -> Unit:
 	unit.owner_peer = peer_id
 	unit.team = team
 	unit.hp = unit.max_hp()
