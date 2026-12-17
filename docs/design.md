@@ -16,13 +16,36 @@ Resources are only counted once they reach a stockpile. Carried goods are lost i
 
 ## Units
 
-| Unit | HP | Damage | Notes |
-|------|----|--------|-------|
-| Soldier | 100 | 10 / 0.8 s, range 48 | Attacks enemies within 140 px when idle, fights back |
-| Worker | 40 | 3 | Never starts a fight, doesn't fight back |
-| Archer | 60 | 7 / 1.2 s, range 170 | Speed 125 (others 140). Attacks enemies within 210 px when idle, fights back. Shoots from where it stands |
+Two kinds: **troops** and **workers**. There are no fixed troop types: a troop is an individual you equip, and what it carries decides how it fights. Each troop is controlled individually (or in a selected group).
 
-Each player starts with 3 soldiers, 2 archers and 4 workers.
+| | HP | Speed | Notes |
+|--|----|-------|-------|
+| Troop | 80 | 145 minus equipment weight | Attacks enemies within its weapon's aggro range when idle, fights back |
+| Worker | 40 | 140 | 3 damage. No equipment. Never starts a fight, doesn't fight back |
+
+### Equipment (troops only)
+
+Three slots, no backpack: **weapon**, **armour**, **shield**. Damage per hit = weapon damage - defence, at least 1.
+
+| Weapon | Damage | Every | Reach | Aggro | Notes |
+|--------|--------|-------|-------|-------|-------|
+| Fists | 3 | 1.0 s | 36 | 140 | |
+| Sword | 10 | 0.8 s | 48 | 140 | |
+| Spear | 12 | 1.1 s | 64 | 150 | |
+| Bow | 7 | 1.2 s | 170 | 210 | Two-handed (no shield). Ranged |
+
+| Armour | Defence | Weight |
+|--------|---------|--------|
+| None | 0 | 0 |
+| Leather | 2 | 5 |
+| Mail | 4 | 20 |
+
+| Shield | Defence vs melee | vs arrows | Weight |
+|--------|------------------|-----------|--------|
+| None | 0 | 0 | 0 |
+| Round | 1 | 4 | 5 |
+
+Each player starts with 4 workers and 5 troops: 2 sword + leather + shield, 1 spear + leather + shield, 1 bow + leather, 1 bow without armour. Equipping in game (UI, and items coming from production) is still to do: the server API is `Unit.equip()`.
 
 ## Movement
 
