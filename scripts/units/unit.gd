@@ -147,7 +147,7 @@ func _walk_to(point: Vector2, stop_distance: float, delta: float) -> bool:
 		return true
 	if _path_goal.distance_to(point) > NavGrid.CELL * 0.5 or _repath_timer == 0.0 or _path.is_empty():
 		_set_goal(point)
-	var step := SPEED * delta
+	var step := speed() * delta
 	while step > 0.0 and not _path.is_empty():
 		var next := _path[0]
 		var dist := position.distance_to(next)
@@ -202,6 +202,10 @@ func retaliates() -> bool:
 
 func radius() -> float:
 	return RADIUS
+
+
+func speed() -> float:
+	return SPEED
 
 
 ## Hook for subclasses: run their own server logic for this frame.

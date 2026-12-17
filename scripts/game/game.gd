@@ -9,6 +9,9 @@ signal stock_changed(stock: PackedInt32Array)
 
 const UNIT_SCENE := preload("res://scenes/units/unit.tscn")
 const WORKER_SCENE := preload("res://scenes/units/worker.tscn")
+const CART_SCENE := preload("res://scenes/units/cart.tscn")
+## A finished storage gets its cart after this many seconds.
+const CART_DELAY := 2.0
 const RESOURCE_SCENE := preload("res://scenes/economy/resource_node.tscn")
 const SOLDIERS_PER_PLAYER := 3
 const WORKERS_PER_PLAYER := 8
@@ -353,6 +356,16 @@ func request_gather(unit_names: PackedStringArray, resource_name: String) -> voi
 			unit.command_move(node.position)
 
 
+## Server only: a storage was finished; its cart arrives 2 s later, in
+## its centre.
+func _on_storage_completed(storage: Storage) -> void:
+	await get_tree().create_timer(CART_DELAY).timeout
+	if not is_instance_valid(storage) or not _teams.has(storage.owner_peer):
+		return
+	var cart: Cart = _spawn_unit(CART_SCENE, storage.owner_peer, storage.team, storage.centre())
+	cart.home = storage
+
+
 ## Runs on the server. Right click on a building: each unit does what fits
 ## it and where the click landed.
 ##  - Enemy building: soldiers and workers hit the block clicked (or walk in
@@ -409,6 +422,7 @@ func request_place(type_id: int, origin: Vector2i, unit_names: PackedStringArray
 	var building := BuildingTypes.instantiate(type_id, origin, sender, _teams[sender])
 	if building is Storage:
 		(building as Storage).received.connect(add_stock)
+		building.completed.connect(_on_storage_completed.bind(building))
 	buildings.add_child(building, true)
 	for unit in _owned_units(unit_names):
 		if unit is Worker:

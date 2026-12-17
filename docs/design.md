@@ -13,7 +13,7 @@ Realistic medieval. No magic or fantasy creatures. Placeholder art is drawn in c
 - Placing creates a **blueprint**. Workers selected when you place it (or sent with right-click) build it **block by block** (0.5 s per block for one worker). Each block fills up and becomes solid when done, and anyone standing in it is moved out. The same order repairs damaged or broken blocks.
 - When a camp is finished, the workers who built it start gathering that camp's resource.
 - **Forced drop-off:** right-click inside your storage or a camp for that resource with workers selected. They drop what they carry, even a partial load, and then stand idle. (Clicking a wall block of your own building means build/repair.)
-- A building only works once every block has stood (camps take goods, storage will spawn its cart).
+- A building only works once every block has stood (camps take goods, storage spawns its cart).
 - **Players start with no buildings**, only 8 workers and 3 soldiers next to their resource clusters.
 
 ## Buildings
@@ -28,7 +28,7 @@ Buildings are **walled enclosures**, not solid blocks: a rectangle of wall block
 ## Economy (logistics chain)
 
 1. **Workers** gather from resource nodes (trees -> wood, rocks -> stone, berry bushes -> food, veins -> metal), carry up to 10 units at a time and drop them **inside** the nearest own camp **for that resource**: lumber camp (wood), quarry (stone), mine (metal), food gatherer (food). Players build them next to the resource clusters. Goods stay in the camp. *Implemented.*
-2. **Storage + cart** (next PR): building a storage spawns a **cart** in its centre after 2 s. The cart loops on its own: own camps -> storage. You can order a **priority pickup** from any camp, own or enemy (stealing), after which it returns to its loop. Resources only count as spendable once they are in the storage.
+2. **Storage + cart.** *Implemented.* 2 s after a storage is finished, a **cart** appears in its centre. It loops on its own: it picks the own finished camp holding the most, loads up to 40, drives into the storage and unloads. Only then do the goods count as stock (top bar). Right-click a camp with the cart selected for a **priority pickup**, own or enemy (stealing). After delivering it, the cart goes back to its loop. To steal, the cart has to get inside, so the enemy door or a wall must be broken first. Carts have 150 hp, can't fight and can be destroyed. Right-click your storage to send the cart home; a plain move order is followed, then it resumes the loop.
 3. From the warehouse, goods go to **production buildings**: crafting, troop production, refining (e.g. metal ore -> iron). *Later.*
 
 Carried goods are lost if a worker is given a different resource type. The HUD only counts what is in storage, never what sits in camps.
@@ -43,7 +43,6 @@ Carried goods are lost if a worker is given a different resource type. The HUD o
 ## Open questions
 
 - Who owns which systems (see CLAUDE.md ownership table).
-- Can an enemy cart drive through a closed door, or must it be broken first? (current plan: must be broken)
 - Building construction (placement, cost, who builds), and wall shapes per building type.
 - Population cap, how new units are produced.
 - Map: size, fog of war, terrain types.
