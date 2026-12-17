@@ -7,6 +7,8 @@ const CAMP_SCENE := preload("res://scenes/buildings/camp.tscn")
 const STORAGE_SCENE := preload("res://scenes/buildings/storage.tscn")
 const HOUSE_SCENE := preload("res://scenes/buildings/house.tscn")
 const WORKER_SCENE := preload("res://scenes/units/worker.tscn")
+const BARRACKS_SCENE := preload("res://scenes/buildings/barracks.tscn")
+const TROOP_SCENE := preload("res://scenes/units/unit.tscn")
 const CAMP_SIZE := Vector2i(4, 4)
 const STORAGE_SIZE := Vector2i(6, 6)
 
@@ -20,6 +22,18 @@ const LIST := [
 	{"name": "House", "scene": HOUSE_SCENE, "size": Vector2i(4, 4), "accepts": -1,
 		"icon_colour": House.ROOF_COLOUR, "unit_scene": WORKER_SCENE,
 		"slots": 2, "first_delay": 4.0, "respawn_delay": 15.0},
+	# 5 troops 4 s after it is finished; each one that dies is replaced
+	# after 10 s, with the same equipment.
+	{"name": "Barracks", "scene": BARRACKS_SCENE, "size": Vector2i(6, 6), "accepts": -1,
+		"icon_colour": Barracks.FLOOR_COLOUR, "unit_scene": TROOP_SCENE,
+		"slots": 5, "first_delay": 4.0, "respawn_delay": 10.0,
+		"loadouts": [
+			[Equipment.Weapon.SWORD, Equipment.Armor.LEATHER, Equipment.Shield.ROUND],
+			[Equipment.Weapon.SWORD, Equipment.Armor.LEATHER, Equipment.Shield.ROUND],
+			[Equipment.Weapon.SPEAR, Equipment.Armor.LEATHER, Equipment.Shield.ROUND],
+			[Equipment.Weapon.BOW, Equipment.Armor.LEATHER, Equipment.Shield.NONE],
+			[Equipment.Weapon.BOW, Equipment.Armor.LEATHER, Equipment.Shield.NONE],
+		]},
 ]
 
 

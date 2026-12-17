@@ -9,6 +9,9 @@ var unit_scene: PackedScene
 var slots := 0
 var first_delay := 0.0
 var respawn_delay := 0.0
+## Per slot, for troops: [weapon, armour, shield] (see Equipment). Empty
+## for units that carry nothing.
+var loadouts: Array = []
 
 
 func setup(entry: Dictionary) -> void:
@@ -16,3 +19,9 @@ func setup(entry: Dictionary) -> void:
 	slots = entry["slots"]
 	first_delay = entry["first_delay"]
 	respawn_delay = entry["respawn_delay"]
+	loadouts = entry.get("loadouts", [])
+
+
+## The equipment for the unit in `slot`, or [] for none.
+func loadout_of(slot: int) -> Array:
+	return loadouts[slot % loadouts.size()] if not loadouts.is_empty() else []
