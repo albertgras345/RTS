@@ -12,6 +12,7 @@ var respawn_delay := 0.0
 ## Per slot, for troops: [weapon, armour, shield] (see Equipment). Empty
 ## for units that carry nothing.
 var loadouts: Array = []
+var _troops := false
 
 
 func setup(entry: Dictionary) -> void:
@@ -20,6 +21,14 @@ func setup(entry: Dictionary) -> void:
 	first_delay = entry["first_delay"]
 	respawn_delay = entry["respawn_delay"]
 	loadouts = entry.get("loadouts", [])
+	_troops = entry.get("troops", false)
+
+
+## True for barracks (troops), false for houses (workers): which population
+## cap it raises and is held to.
+## Server only.
+func makes_troops() -> bool:
+	return _troops
 
 
 ## The equipment for the unit in `slot`, or [] for none.

@@ -4,6 +4,8 @@ extends SceneTree
 ##  1. A finished barracks adds 5 troops 4 s later (not before), with no
 ##     weapon, armour or shield.
 ##  2. A barracks troop that dies is replaced 10 s later (not before).
+##  3. Troops have their own cap: after demolishing it, losing a villager
+##     and rebuilding it, the barracks makes nothing (its old 5 still live).
 
 const BARRACKS_ID := 6
 const TIME_SCALE := 4.0
@@ -72,6 +74,22 @@ func _process(delta: float) -> bool:
 			elif _time - _mark > 11.0:
 				_check(_workers() == _start_workers + 5, "troop replaced after 10 s, got %d" % (_workers() - _start_workers))
 				_check(_weapons() == [5, 0, 0, 0] and _naked(), "replacement is unarmed too, got %s" % str(_weapons()))
+				# 3. Separate caps: demolish, lose a villager, rebuild. The
+				# troop cap is full, so no troop takes the villager's room.
+				_game.request_remove(_house.name)
+				for unit in _game.units.get_children():
+					if unit is Worker:
+						unit.take_damage(100000, null)
+						break
+				_next()
+		4:
+			_house = _game.place_building(1, BARRACKS_ID, Vector2i(44, 20)) as Barracks
+			while _house.needs_work():
+				_house.work_block(_house.next_block_to_work(_house.centre()), 1000)
+			_next()
+		5:
+			if _time - _mark > 6.0:
+				_check(_workers() == _start_workers + 5, "rebuilt barracks at the troop cap makes nothing, got %d" % (_workers() - _start_workers))
 				return _finish()
 	if _time > TIMEOUT:
 		_check(false, "timed out in phase %d" % _phase)

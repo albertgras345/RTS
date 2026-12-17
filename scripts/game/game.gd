@@ -7,7 +7,7 @@ extends Node2D
 
 signal stock_changed(stock: PackedInt32Array)
 ## Local: this player's population and cap changed.
-signal pop_changed(pop: int, cap: int)
+signal pop_changed(workers: int, worker_cap: int, troops: int, troop_cap: int)
 ## Local: whether one of our workers is selected (the build menu needs one).
 signal worker_selected_changed(selected: bool)
 
@@ -22,8 +22,9 @@ const CART_DELAY := 2.0
 ## A storage replaces its dead cart after this many seconds.
 const CART_RESPAWN := 5.0
 const PILE_SCENE := preload("res://scenes/economy/goods_pile.tscn")
-## Population cap before any house or barracks: the starting units.
-const BASE_POP_CAP := 13
+## Population caps before any house or barracks: the starting units.
+const BASE_WORKER_CAP := 8
+const BASE_TROOP_CAP := 5
 ## How often the server sends each player their population.
 const POP_SEND_INTERVAL := 0.5
 const RESOURCE_SCENE := preload("res://scenes/economy/resource_node.tscn")
@@ -660,7 +661,8 @@ func _fill_slot(producer: Producer, slot: int, delay: float) -> void:
 	await get_tree().create_timer(delay).timeout
 	# Wait while the building is broken or its owner is at the population cap.
 	while is_instance_valid(producer) and _teams.has(producer.owner_peer) \
-			and (not producer.is_working() or pop_of(producer.owner_peer) >= pop_cap_of(producer.owner_peer)):
+			and (not producer.is_working() or pop_of(producer.owner_peer, producer.makes_troops())
+				>= pop_cap_of(producer.owner_peer, producer.makes_troops())):
 		await get_tree().create_timer(1.0).timeout
 		if not is_inside_tree():
 			return
@@ -807,24 +809,30 @@ func _release_building(building: Building) -> void:
 		piles.add_child(pile, true)
 
 
-## Server only: units that count towards the population (workers and
-## troops; not carts or horses).
-func pop_of(peer_id: int) -> int:
+## Server only: how many workers (troops=false) or troops (troops=true) the
+## player has. Carts and horses don't count.
+func pop_of(peer_id: int, troops: bool) -> int:
 	var count := 0
 	for unit: Unit in units.get_children():
-		if unit.owner_peer == peer_id and not unit.is_queued_for_deletion() \
-				and (unit is Worker or unit.can_equip()):
+		if unit.owner_peer != peer_id or unit.is_queued_for_deletion():
+			continue
+		if (troops and _is_troop(unit)) or (not troops and unit is Worker):
 			count += 1
 	return count
 
 
-## Server only: the base cap plus the slots of every finished house and
-## barracks the player still has. Removing or losing one lowers it again.
-func pop_cap_of(peer_id: int) -> int:
-	var cap := BASE_POP_CAP
+func _is_troop(unit: Unit) -> bool:
+	return unit.can_equip() and not unit is Worker
+
+
+## Server only: workers and troops have separate caps. Each starts at what
+## the player begins with; every finished house adds its slots to the worker
+## cap, every barracks to the troop cap. Removing or losing one lowers it.
+func pop_cap_of(peer_id: int, troops: bool) -> int:
+	var cap := BASE_TROOP_CAP if troops else BASE_WORKER_CAP
 	for building: Building in buildings.get_children():
 		if building is Producer and building.owner_peer == peer_id and building.is_complete \
-				and not building.is_queued_for_deletion():
+				and not building.is_queued_for_deletion() and (building as Producer).makes_troops() == troops:
 			cap += (building as Producer).slots
 	return cap
 
@@ -833,12 +841,12 @@ func _send_pop() -> void:
 	for peer_id: int in _teams:
 		if peer_id < 0:
 			continue  # The AI has no screen.
-		var now := [pop_of(peer_id), pop_cap_of(peer_id)]
+		var now := [pop_of(peer_id, false), pop_cap_of(peer_id, false), pop_of(peer_id, true), pop_cap_of(peer_id, true)]
 		if _pop_sent.get(peer_id) != now:
 			_pop_sent[peer_id] = now
-			_receive_pop.rpc_id(peer_id, now[0], now[1])
+			_receive_pop.rpc_id(peer_id, now[0], now[1], now[2], now[3])
 
 
 @rpc("authority", "call_local", "reliable")
-func _receive_pop(pop: int, cap: int) -> void:
-	pop_changed.emit(pop, cap)
+func _receive_pop(workers: int, worker_cap: int, troops: int, troop_cap: int) -> void:
+	pop_changed.emit(workers, worker_cap, troops, troop_cap)

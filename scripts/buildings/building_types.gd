@@ -26,7 +26,7 @@ const LIST := [
 	# 5 troops 4 s after it is finished; each one that dies is replaced
 	# after 10 s.
 	{"name": "Barracks", "scene": BARRACKS_SCENE, "size": Vector2i(6, 6), "accepts": -1,
-		"unit_scene": TROOP_SCENE,
+		"unit_scene": TROOP_SCENE, "troops": true,
 		"slots": 5, "first_delay": 4.0, "respawn_delay": 10.0,
 		# Troops come out with nothing (fists); equipping them comes later.
 		"loadouts": [[Equipment.Weapon.NONE, Equipment.Armor.NONE, Equipment.Shield.NONE]]},
