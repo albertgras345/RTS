@@ -217,12 +217,10 @@ func request_move(unit_names: PackedStringArray, point: Vector2) -> void:
 	if not multiplayer.is_server():
 		return
 	var ordered := _owned_units(unit_names)
-	# Simple grid formation around the clicked point.
-	var columns := ceili(sqrt(ordered.size()))
-	for i in ordered.size():
-		var offset := Vector2(i % columns, i / columns) * 30.0
-		offset -= Vector2(columns - 1, (ordered.size() - 1) / columns) * 15.0
-		ordered[i].command_move(point + offset)
+	var slots := Formation.plan(ordered, point)
+	var obstacles := Pathfinding.obstacles(get_tree())
+	for unit in ordered:
+		unit.command_move(Pathfinding.push_out(obstacles, slots[unit], unit.radius()))
 
 
 ## Runs on the server. Only the sender's own units, only against an enemy.

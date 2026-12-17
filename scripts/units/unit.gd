@@ -14,6 +14,10 @@ const ATTACK_COOLDOWN := 0.8
 ## Idle units attack enemies that come this close.
 const AGGRO_RANGE := 140.0
 const ARRIVE_DISTANCE := 4.0
+## Recompute the path when the goal moves this far (e.g. a chased enemy)...
+const REPATH_DISTANCE := 24.0
+## ...or this often, in case the obstacles changed.
+const REPATH_TIME := 1.0
 const HIT_FLASH_TIME := 0.12
 const TEAM_COLOURS: Array[Color] = [
 	Color("4fa3e0"), Color("e0604f"), Color("6fcf5f"), Color("e0c84f"),
@@ -48,6 +52,9 @@ var _move_target := Vector2.ZERO
 var _moving := false
 var _attack_target: Unit = null
 var _cooldown := 0.0
+var _path := PackedVector2Array()
+var _path_goal := Vector2.INF
+var _path_age := 0.0
 
 # Local visual state (every peer).
 var _flash_to := Vector2.ZERO
@@ -82,15 +89,43 @@ func _physics_process(delta: float) -> void:
 	if _attack_target:
 		var dist := position.distance_to(_attack_target.position)
 		if dist > attack_range():
-			position = position.move_toward(_attack_target.position, speed() * delta)
+			_go_towards(_attack_target.position, delta)
 		elif _cooldown == 0.0:
 			_strike(_attack_target)
 	elif _moving:
-		position = position.move_toward(_move_target, speed() * delta)
+		_go_towards(_move_target, delta)
 		if position.distance_to(_move_target) <= ARRIVE_DISTANCE:
 			_moving = false
 
 	_separate()
+
+
+## Server only: one frame of walking to `goal` along a path round obstacles.
+func _go_towards(goal: Vector2, delta: float) -> void:
+	_path_age += delta
+	if _path_goal.distance_to(goal) > REPATH_DISTANCE or _path_age >= REPATH_TIME:
+		_path = Pathfinding.find_path(Pathfinding.obstacles(get_tree()), position, goal, radius())
+		_path_goal = goal
+		_path_age = 0.0
+	var step := speed() * delta
+	while step > 0.0 and not _path.is_empty():
+		var waypoint := _path[0]
+		var dist := position.distance_to(waypoint)
+		if dist <= step:
+			position = waypoint
+			step -= dist
+			_path.remove_at(0)
+		else:
+			position = position.move_toward(waypoint, step)
+			step = 0.0
+	if step > 0.0:
+		# Path used up: the goal moved a little, or is inside an obstacle.
+		position = position.move_toward(goal, step)
+
+
+func _forget_path() -> void:
+	_path.clear()
+	_path_goal = Vector2.INF
 
 
 ## Server only: walk to a point, ignoring enemies on the way.
@@ -98,12 +133,14 @@ func command_move(point: Vector2) -> void:
 	_attack_target = null
 	_move_target = point
 	_moving = true
+	_forget_path()
 
 
 ## Server only: chase and attack a unit.
 func command_attack(target: Unit) -> void:
 	_moving = false
 	_attack_target = target
+	_forget_path()
 
 
 ## Server only.
@@ -192,7 +229,8 @@ func _find_enemy_in(radius: float) -> Unit:
 	return best
 
 
-## Push apart from overlapping units so groups don't stack on one point.
+## Push apart from overlapping units so groups don't stack on one point,
+## then out of any tree, rock or stockpile.
 func _separate() -> void:
 	for other: Unit in get_tree().get_nodes_in_group("units"):
 		if other == self:
@@ -202,6 +240,7 @@ func _separate() -> void:
 		var min_dist := radius() + other.radius()
 		if dist < min_dist and dist > 0.01:
 			position += away / dist * (min_dist - dist) * 0.5
+	position = Pathfinding.push_out(Pathfinding.obstacles(get_tree()), position, radius())
 
 
 ## Visual only, sent by the server to everyone.

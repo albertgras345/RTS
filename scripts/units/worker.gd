@@ -123,7 +123,7 @@ func _server_tick(delta: float) -> bool:
 func _walk_to(point: Vector2, stop_distance: float, delta: float) -> bool:
 	if position.distance_to(point) <= stop_distance:
 		return true
-	position = position.move_toward(point, speed() * delta)
+	_go_towards(point, delta)
 	return position.distance_to(point) <= stop_distance
 
 

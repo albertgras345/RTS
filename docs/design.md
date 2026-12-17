@@ -24,6 +24,11 @@ Resources are only counted once they reach a stockpile. Carried goods are lost i
 
 Each player starts with 3 soldiers, 2 archers and 4 workers.
 
+## Movement
+
+- Units walk round trees, rocks, bushes, veins and stockpiles (grid A* built per order, then smoothed into straight legs). Open ground costs nothing: if the straight line is clear they just walk it.
+- A group sent somewhere forms up facing the way it travelled: melee in front, ranged behind, workers at the back. Units keep their left/right order so they don't cross.
+
 ## Open questions
 
 - Who owns which systems (see CLAUDE.md ownership table).
