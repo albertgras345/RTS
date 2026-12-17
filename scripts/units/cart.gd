@@ -59,6 +59,11 @@ func retaliates() -> bool:
 	return false
 
 
+## Carts are not troops: they never carry equipment.
+func can_equip() -> bool:
+	return false
+
+
 func radius() -> float:
 	return CART_RADIUS
 

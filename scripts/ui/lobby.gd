@@ -2,6 +2,7 @@ extends CanvasLayer
 ## Host / Join screen.
 
 signal host_requested
+signal ai_requested
 signal join_requested(address: String)
 
 @onready var address_edit: LineEdit = %Address
@@ -10,6 +11,7 @@ signal join_requested(address: String)
 
 func _ready() -> void:
 	%HostButton.pressed.connect(func() -> void: host_requested.emit())
+	%AIButton.pressed.connect(func() -> void: ai_requested.emit())
 	%JoinButton.pressed.connect(
 		func() -> void: join_requested.emit(address_edit.text.strip_edges())
 	)
