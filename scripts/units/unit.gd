@@ -276,6 +276,16 @@ func _server_tick(_delta: float) -> bool:
 	return false
 
 
+## Server only: no order to carry out (may still auto-attack next frame).
+func is_idle() -> bool:
+	return not _moving and not is_attacking() and _attack_building == null
+
+
+## Server only.
+func is_attacking() -> bool:
+	return is_instance_valid(_attack_target) and not _attack_target.is_queued_for_deletion()
+
+
 func is_mine() -> bool:
 	return owner_peer == multiplayer.get_unique_id()
 

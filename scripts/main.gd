@@ -1,7 +1,7 @@
 extends Node
 ## Entry point: shows the lobby, then starts the match.
 ##
-## Quick testing: pass "--host" or "--join" as user arguments
+## Quick testing: pass "--host", "--join" or "--ai" (host vs computer) as user arguments
 ## (Debug > Customize Run Instances, after the "--" separator) to skip the lobby.
 
 @onready var game: Node2D = $Game
@@ -11,6 +11,7 @@ extends Node
 
 func _ready() -> void:
 	lobby.host_requested.connect(_host)
+	lobby.ai_requested.connect(_host_vs_ai)
 	lobby.join_requested.connect(_join)
 	game.stock_changed.connect(hud.show_stock)
 	hud.build_requested.connect(game.start_placing)
@@ -19,7 +20,9 @@ func _ready() -> void:
 	Network.server_closed.connect(_back_to_lobby)
 
 	var args := OS.get_cmdline_user_args()
-	if "--host" in args:
+	if "--ai" in args:
+		_host_vs_ai.call_deferred()
+	elif "--host" in args:
 		_host.call_deferred()
 	elif "--join" in args:
 		_join.call_deferred("127.0.0.1")
@@ -33,6 +36,13 @@ func _host() -> void:
 	lobby.hide()
 	hud.show()
 	game.start_server()
+
+
+## Hosts as usual (others can still join) and adds a computer opponent.
+func _host_vs_ai() -> void:
+	_host()
+	if multiplayer.is_server() and Network.is_online():
+		game.add_ai_player()
 
 
 func _join(address: String) -> void:

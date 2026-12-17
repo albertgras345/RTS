@@ -71,6 +71,13 @@ Each player starts with 8 workers and 5 troops: 2 sword + leather + shield, 1 sp
 - Paths: see `NavGrid` under Buildings (walls and doors).
 - A group sent somewhere forms up facing the way it travelled: melee in front, ranged behind, workers at the back. Units keep their left/right order so they don't cross.
 
+## AI
+
+Two separate layers:
+
+- **Strategic AI** (`scripts/ai/strategic_ai.gd`): a computer-controlled enemy *player*. It gives orders to its side like a human would. "Play vs AI" in the lobby (or `-- --ai`) hosts a match against one. Every second: it builds one thing at a time (a camp next to each resource cluster: wood, food, stone, metal; then a storage in its base) with up to 3 idle workers, sends the other idle workers to gather for its finished camps, defends if an enemy comes within 320 px of its base, waits at a rally point for the first 120 s, then hunts the nearest enemy. No troop production or retreating yet.
+- **Tactical AI**: how each *troop* carries out an order or fights on its own (who to hit, keeping distance, surrounding). Every troop has it, whether a human or the strategic AI owns it.
+
 ## Open questions
 
 - Population cap, how new units are produced.

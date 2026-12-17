@@ -36,6 +36,8 @@ const SPAWN_CELLS: Array[Vector2i] = [
 	Vector2i(14, 11), Vector2i(65, 33), Vector2i(65, 11), Vector2i(14, 33),
 	Vector2i(40, 11), Vector2i(40, 33),
 ]
+## Owner id for the computer opponent. Real peer ids are always positive.
+const AI_PEER_ID := -1
 const CLICK_RADIUS := 16.0
 const DRAG_THRESHOLD := 6.0
 
@@ -76,6 +78,19 @@ func start_server() -> void:
 	Network.player_joined.connect(_add_player)
 	Network.player_left.connect(_remove_player)
 	_add_player(1)
+
+
+## Server only: adds a computer opponent (StrategicAI) with its own base and units.
+func add_ai_player() -> void:
+	if not multiplayer.is_server() or _teams.has(AI_PEER_ID):
+		return
+	_add_player(AI_PEER_ID)
+	var ai := StrategicAI.new()
+	ai.name = "AI"
+	ai.peer_id = AI_PEER_ID
+	ai.base_cell = SPAWN_CELLS[_teams[AI_PEER_ID] % SPAWN_CELLS.size()]
+	ai.game = self
+	add_child(ai)
 
 
 func _add_player(peer_id: int) -> void:
@@ -126,6 +141,8 @@ func add_stock(peer_id: int, type: ResourceNode.Type, amount: int) -> void:
 
 
 func _send_stock(peer_id: int) -> void:
+	if peer_id < 0:
+		return  # The AI has no screen to show it on.
 	_receive_stock.rpc_id(peer_id, _stock[peer_id])
 
 
@@ -427,13 +444,23 @@ func request_place(type_id: int, origin: Vector2i, unit_names: PackedStringArray
 	var sender := multiplayer.get_remote_sender_id()
 	if sender == 0:
 		sender = 1
-	if not _teams.has(sender) or not can_place(type_id, origin):
+	var building := place_building(sender, type_id, origin)
+	if building == null:
 		return
-	var building := BuildingTypes.instantiate(type_id, origin, sender, _teams[sender])
+	for unit in _owned_units(unit_names):
+		if unit is Worker:
+			(unit as Worker).command_build(building)
+
+
+## Server only: places a blueprint of `type_id` for `peer_id` with its
+## top-left at `origin`, or returns null if it doesn't fit. Used by
+## request_place and by the StrategicAI.
+func place_building(peer_id: int, type_id: int, origin: Vector2i) -> Building:
+	if not _teams.has(peer_id) or not can_place(type_id, origin):
+		return null
+	var building := BuildingTypes.instantiate(type_id, origin, peer_id, _teams[peer_id])
 	if building is Storage:
 		(building as Storage).received.connect(add_stock)
 		building.completed.connect(_on_storage_completed.bind(building))
 	buildings.add_child(building, true)
-	for unit in _owned_units(unit_names):
-		if unit is Worker:
-			(unit as Worker).command_build(building)
+	return building

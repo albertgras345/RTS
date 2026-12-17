@@ -26,6 +26,7 @@ The current build is a networked prototype. Each player starts with 8 workers an
 - **Same network:** the host clicks *Host*, the other player types the host's local IP (`ipconfig`) and clicks *Join*.
 - **Over the internet:** easiest is **Tailscale** (free): both install it, sign in to the same tailnet (or share the host's machine), and join using the host's `100.x.x.x` address. Alternative: forward UDP port **7777** on the host's router.
 - Windows Firewall will ask to allow Godot the first time you host: allow it on private networks.
+- **Alone:** click *Play vs AI* (or run with `-- --ai`) to play against the computer.
 
 ## Controls
 

@@ -76,6 +76,15 @@ func radius() -> float:
 	return WORKER_RADIUS
 
 
+func is_idle() -> bool:
+	return super() and _job == Job.NONE
+
+
+## Server only: the building this worker is building or repairing, or null.
+func building_site() -> Building:
+	return _site if _job == Job.BUILDING and is_instance_valid(_site) else null
+
+
 func command_move(point: Vector2) -> void:
 	_job = Job.NONE
 	super(point)
