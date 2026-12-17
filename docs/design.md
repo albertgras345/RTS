@@ -44,16 +44,33 @@ Two kinds: **troops** and **workers**. There are no fixed troop types: a troop i
 
 ### Equipment (troops only)
 
-Three slots, no backpack: **weapon**, **armour**, **shield**. Every weapon deals one damage type: **cutting**, **piercing** or **blunt**. Damage per hit = weapon damage - armour protection against that type - shield, at least 1. Fractions carry over to the next hit (6.5 per hit is 6, 7, 6, 7...).
+Three slots, no backpack: **weapon**, **armour**, **shield**. Damage types: **cutting**, **piercing**, **blunt**. A weapon has a damage value for each type it can deal; each hit uses the type that does the most against the target's armour: damage = max over the weapon's types of (weapon damage - armour protection), at least 1. Fractions carry over to the next hit (6.5 per hit is 6, 7, 6, 7...). Everything carried (armour + weapon + shield) slows walking: 1 px/s per point of weight (troops walk at 145).
 
-| Weapon | Damage | Type | Every | Reach | Aggro | Notes |
-|--------|--------|------|-------|-------|-------|-------|
-| Fists | 3 | Blunt | 1.0 s | 36 | 140 | |
-| Sword | 10 | Cutting | 0.8 s | 48 | 140 | |
-| Spear | 12 | Piercing | 1.1 s | 64 | 150 | |
-| Bow | 7 | Piercing | 1.2 s | 170 | 210 | Two-handed (no shield). Ranged |
+| Tier | Weapon | Hands | Cutting | Piercing | Blunt | Reach | Every | Weight | Notes |
+|------|--------|-------|---------|----------|-------|-------|-------|--------|-------|
+| | Fists | 1 | - | - | 3 | 36 | 1.0 s | 0 | Recruits, workers |
+| 1 | Axe | 2 | 12 | - | 10 | 52 | 1.3 s | 5 | |
+| 1 | Spear | 2 | - | 13 | - | 70 | 1.1 s | 5 | |
+| 1 | Bow | 2 | - | 9 | - | 170 | 1.0 s | 2 | Ranged |
+| 2 | Sword | 1 | 12 | 7 | - | 46 | 0.8 s | 3 | |
+| 2 | Mace | 1 | - | 6 | 15 | 40 | 1.1 s | 5 | |
+| 2 | Crossbow | 2 | - | 16 | - | 220 | 1.5 s | 5 | Ranged |
+| 3 | Halberd | 2 | 15 | 15 | - | 68 | 1.2 s | 8 | |
 
-Armour: protection is damage taken off each hit of that type. **Maneuverability** slows attacks: a troop attacks at that % of its weapon's speed (full plate: a sword every 0.8 / 0.7 = 1.14 s). **Weight** slows walking: 1 px/s per point (troops walk at 145).
+Damage per hit against some armours (no shield):
+
+| Weapon | None | Gambeson | Mail | Full plate |
+|--------|------|----------|------|------------|
+| Axe | 12 | 8.5 | 6 | 2 |
+| Spear | 13 | 11.5 | 9.5 | 3.5 |
+| Bow | 9 | 7.5 | 5.5 | 1 |
+| Sword | 12 | 8.5 | 5 | 2 |
+| Mace | 15 | 11.5 | 11 | 6.5 |
+| Crossbow | 16 | 14.5 | 12.5 | 6.5 |
+| Halberd | 15 | 13.5 | 11.5 | 5.5 |
+
+On horseback only one-handed weapons (shield allowed); a troop with a two-handed weapon can't mount. Provisional. No bonuses (e.g. spears against horses) yet.
+Armour: protection is damage taken off each hit of that type. **Maneuverability** slows attacks, reloading included: a troop attacks at that % of its weapon's speed (full plate: a sword every 0.8 / 0.7 = 1.14 s). The cooldown keeps running while the troop moves, so moving never resets a reload.
 
 | Tier | Armour | Cutting | Piercing | Blunt | Maneuverability | Weight |
 |------|--------|---------|----------|-------|-----------------|--------|
@@ -67,13 +84,9 @@ Armour: protection is damage taken off each hit of that type. **Maneuverability*
 | 3 | Half plate | 9 | 8 | 8 | 80 | 25 |
 | 3 | Full plate | 10 | 9.5 | 8.5 | 70 | 32 |
 
-| Shield | Defence vs melee | vs arrows | Weight |
-|--------|------------------|-----------|--------|
-| None | 0 | 0 | 0 |
-| Round | 1 | 4 | 5 |
+**Shield** (needs a one-handed weapon, weight 5, more types and tiers to come): blocks 30% of the hits that come from the front (120 deg ahead of where the troop faces: what it fights, else where it walks), arrows included. A blocked cut or thrust does nothing; a blocked blunt hit still does 20%. Each block has a 10% chance of breaking the shield: the troop remembers it (`Unit.lost_shield`) and can get the same one back paying only for it (`Unit.restore_shield()`, to be offered as "recover shield" by production).
 
-Each player starts with 8 workers and 5 troops: 2 sword + hardened leather + shield, 1 spear + hardened leather + shield, 1 bow + hardened leather, 1 bow without armour.Equipping in game (UI, and items coming from production) is still to do: the server API is `Unit.equip()`.
-
+Each player starts with 8 workers and 5 troops (provisional, to try the weapons): sword + shield + mail, mace + shield + gambeson, spear + hardened leather, axe + gambeson, bow + hardened leather. Equipping in game (UI, and items coming from production) is still to do: the server API is `Unit.equip()`, `Unit.restore_shield()` and `Unit.can_mount()`.
 ## Movement
 
 - Paths: see `NavGrid` under Buildings (walls and doors).

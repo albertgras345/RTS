@@ -58,7 +58,7 @@ func _process(delta: float) -> bool:
 			elif t > 50.0:
 				_check(_horses().size() == 5, "stops at 5 horses, got %d" % _horses().size())
 				for unit in _game.units.get_children():
-					if unit.can_equip() and not unit.is_queued_for_deletion():
+					if unit.can_mount() and not unit.is_queued_for_deletion():
 						_troop = unit
 						break
 				_foot_speed = _troop.speed()
