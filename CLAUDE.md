@@ -14,10 +14,10 @@ Rules for every Claude (and human) working in this repo. Two people work on it, 
 scenes/            .tscn files, one folder per system (units/, ui/, maps/...)
 scripts/           .gd files, mirroring scenes/
   network/         Network autoload (ENet connect/host/leave)
-  game/            match logic, camera, selection
-  units/           unit behaviour (Unit base class, Worker)
+  game/            match logic, camera, selection, NavGrid pathfinding
+  units/           unit behaviour (Unit base class, Worker, Cart)
   economy/         resources and stock
-  buildings/       stockpile and future buildings
+  buildings/       Building (walled enclosure) base class, Camp, Storage, BuildingTypes
   ui/              menus and HUD
 assets/            sprites/, audio/, maps/, fonts/ (binary files go through Git LFS)
 tests/             headless test scripts (see Testing)

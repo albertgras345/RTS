@@ -2,7 +2,7 @@ class_name Unit
 extends Node2D
 ## One unit; on its own (unit.tscn) it is a troop: an individual whose
 ## fighting stats come from the weapon, armour and shield it carries (see
-## Equipment). Worker extends this with gathering and no equipment.
+## Equipment). Worker and Cart extend this and carry no equipment.
 ## Only the server moves it, fights with it and kills it; position, hp and
 ## equipment are replicated to clients by the MultiplayerSynchronizer in
 ## unit.tscn. Placeholder art is drawn in _draw() until real sprites land in
@@ -14,6 +14,7 @@ const MAX_HP := 80
 ## Only used as a reference distance (e.g. by tests): a sword's reach.
 const ATTACK_RANGE := 48.0
 const ARRIVE_DISTANCE := 4.0
+const REPATH_INTERVAL := 0.5
 const HIT_FLASH_TIME := 0.12
 const ARROW_FLIGHT_TIME := 0.25
 const ARROW_LENGTH := 10.0
@@ -39,16 +40,17 @@ const TEAM_COLOURS: Array[Color] = [
 		hp = value
 		queue_redraw()
 
-## Equipped items. Change them with equip() on the server.
-@export var weapon: Equipment.Weapon = Equipment.Weapon.SWORD:
+## Equipped items. Change them with equip() on the server. Nothing by
+## default: troops get theirs from unit.tscn or equip().
+@export var weapon: Equipment.Weapon = Equipment.Weapon.NONE:
 	set(value):
 		weapon = value
 		queue_redraw()
-@export var armor: Equipment.Armor = Equipment.Armor.LEATHER:
+@export var armor: Equipment.Armor = Equipment.Armor.NONE:
 	set(value):
 		armor = value
 		queue_redraw()
-@export var shield: Equipment.Shield = Equipment.Shield.ROUND:
+@export var shield: Equipment.Shield = Equipment.Shield.NONE:
 	set(value):
 		shield = value
 		queue_redraw()
@@ -60,10 +62,14 @@ var selected := false:
 		queue_redraw()
 
 # Server-only state.
-var _move_target := Vector2.ZERO
 var _moving := false
 var _attack_target: Unit = null
+var _attack_building: Building = null
+var _attack_block := -1
 var _cooldown := 0.0
+var _path := PackedVector2Array()
+var _path_goal := Vector2.INF
+var _repath_timer := 0.0
 
 # Local visual state (every peer).
 var _flash_to := Vector2.ZERO
@@ -72,7 +78,6 @@ var _flash_time := 0.0
 
 func _ready() -> void:
 	add_to_group("units")
-	_move_target = position
 	queue_redraw()
 
 
@@ -86,24 +91,26 @@ func _physics_process(delta: float) -> void:
 	if not multiplayer.is_server():
 		return
 	_cooldown = maxf(_cooldown - delta, 0.0)
+	_repath_timer = maxf(_repath_timer - delta, 0.0)
 
 	if not is_instance_valid(_attack_target) or _attack_target.is_queued_for_deletion():
 		_attack_target = null
+	if not is_instance_valid(_attack_building) or not _attack_building.is_block_standing(_attack_block):
+		_attack_building = null
+		_attack_block = -1
 	if _server_tick(delta):
 		_separate()
 		return
-	if _attack_target == null and not _moving and auto_aggro():
+	if _attack_target == null and _attack_building == null and not _moving and auto_aggro():
 		_attack_target = _find_enemy_in(aggro_range())
 
 	if _attack_target:
-		var dist := position.distance_to(_attack_target.position)
-		if dist > attack_range():
-			position = position.move_toward(_attack_target.position, speed() * delta)
-		elif _cooldown == 0.0:
-			_strike(_attack_target)
+		_engage(_attack_target.position, delta, func() -> void: _strike(_attack_target))
+	elif _attack_building:
+		var block_pos := _attack_building.block_centre(_attack_block)
+		_engage(block_pos, delta, func() -> void: _strike_block(_attack_building, _attack_block))
 	elif _moving:
-		position = position.move_toward(_move_target, speed() * delta)
-		if position.distance_to(_move_target) <= ARRIVE_DISTANCE:
+		if _walk_to(_path_goal, ARRIVE_DISTANCE, delta):
 			_moving = false
 
 	_separate()
@@ -111,15 +118,31 @@ func _physics_process(delta: float) -> void:
 
 ## Server only: walk to a point, ignoring enemies on the way.
 func command_move(point: Vector2) -> void:
-	_attack_target = null
-	_move_target = point
+	_clear_orders()
 	_moving = true
+	_set_goal(point)
 
 
 ## Server only: chase and attack a unit.
 func command_attack(target: Unit) -> void:
-	_moving = false
+	_clear_orders()
 	_attack_target = target
+
+
+## Server only: hit a wall block or door of an enemy building.
+func command_attack_block(building: Building, index: int) -> void:
+	_clear_orders()
+	_attack_building = building
+	_attack_block = index
+
+
+func _clear_orders() -> void:
+	_moving = false
+	_attack_target = null
+	_attack_building = null
+	_attack_block = -1
+	_path = PackedVector2Array()
+	_path_goal = Vector2.INF
 
 
 ## Server only: change what this troop carries. Returns false (and changes
@@ -141,11 +164,56 @@ func take_damage(amount: int, attacker: Unit) -> void:
 	if hp <= 0:
 		queue_free()  # MultiplayerSpawner removes it on every client.
 		return
-	if retaliates() and _attack_target == null and not _moving and is_instance_valid(attacker):
+	if retaliates() and _attack_target == null and _attack_building == null \
+			and not _moving and is_instance_valid(attacker):
 		_attack_target = attacker
 
 
-## Stats, worked out from the equipment. Worker overrides them.
+## Walk towards `point` along the nav grid; returns true once within
+## `stop_distance`. Re-plans when the goal moves or every so often, so it
+## reacts to doors opening and walls breaking.
+func _walk_to(point: Vector2, stop_distance: float, delta: float) -> bool:
+	if position.distance_to(point) <= stop_distance:
+		return true
+	if _path_goal.distance_to(point) > NavGrid.CELL * 0.5 or _repath_timer == 0.0 or _path.is_empty():
+		_set_goal(point)
+	var step := speed() * delta
+	while step > 0.0 and not _path.is_empty():
+		var next := _path[0]
+		var dist := position.distance_to(next)
+		if dist <= step:
+			position = next
+			step -= dist
+			_path.remove_at(0)
+		else:
+			position = position.move_toward(next, step)
+			step = 0.0
+	# An empty path means we're as close as the grid lets us get.
+	return position.distance_to(point) <= stop_distance or _path.is_empty()
+
+
+func _set_goal(point: Vector2) -> void:
+	_path_goal = point
+	_repath_timer = REPATH_INTERVAL
+	var nav := _nav()
+	_path = nav.find_path(owner_peer, position, point) if nav else PackedVector2Array([point])
+
+
+## Close in on `point` and call `strike` when in range and off cooldown.
+func _engage(point: Vector2, delta: float, strike: Callable) -> void:
+	if position.distance_to(point) > attack_range():
+		_walk_to(point, attack_range() * 0.9, delta)
+	elif _cooldown == 0.0:
+		strike.call()
+
+
+func _nav() -> NavGrid:
+	if not is_inside_tree():
+		return null
+	return get_tree().get_first_node_in_group("nav_grid") as NavGrid
+
+
+## Stats, worked out from the equipment. Worker and Cart override them.
 func max_hp() -> int:
 	return MAX_HP
 
@@ -180,6 +248,7 @@ func defence(against_ranged: bool) -> int:
 	return Equipment.defence(armor, shield, against_ranged)
 
 
+## Only troops carry equipment.
 func can_equip() -> bool:
 	return true
 
@@ -221,6 +290,12 @@ func _strike(target: Unit) -> void:
 	target.take_damage(damage(), self)
 
 
+func _strike_block(building: Building, index: int) -> void:
+	_cooldown = attack_cooldown()
+	_show_attack.rpc(building.block_centre(index))
+	building.damage_block(index, damage())
+
+
 func _find_enemy_in(radius: float) -> Unit:
 	var best: Unit = null
 	var best_dist := radius
@@ -235,7 +310,10 @@ func _find_enemy_in(radius: float) -> Unit:
 
 
 ## Push apart from overlapping units so groups don't stack on one point.
+## Never pushes a unit into a cell it can't walk on (only the push is
+## undone, not the unit's own movement this frame).
 func _separate() -> void:
+	var before := position
 	for other: Unit in get_tree().get_nodes_in_group("units"):
 		if other == self:
 			continue
@@ -244,6 +322,10 @@ func _separate() -> void:
 		var min_dist := radius() + other.radius()
 		if dist < min_dist and dist > 0.01:
 			position += away / dist * (min_dist - dist) * 0.5
+	var nav := _nav()
+	if nav and not nav.is_walkable(NavGrid.cell_of(position), owner_peer) \
+			and nav.is_walkable(NavGrid.cell_of(before), owner_peer):
+		position = before
 
 
 ## Visual only, sent by the server to everyone.
@@ -268,7 +350,7 @@ func _draw() -> void:
 		_draw_attack(to_local(_flash_to), 1.0 - _flash_time / attack_visual_time())
 
 
-## Draws the equipment on top of the body. Worker overrides it.
+## Draws the equipment on top of the body. Worker and Cart override it.
 func _draw_extra() -> void:
 	var r := radius()
 	match armor:

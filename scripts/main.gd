@@ -13,6 +13,7 @@ func _ready() -> void:
 	lobby.host_requested.connect(_host)
 	lobby.join_requested.connect(_join)
 	game.stock_changed.connect(hud.show_stock)
+	hud.build_requested.connect(game.start_placing)
 	Network.joined_server.connect(_on_joined)
 	Network.connection_failed.connect(func() -> void: lobby.set_status("Could not connect."))
 	Network.server_closed.connect(_back_to_lobby)
