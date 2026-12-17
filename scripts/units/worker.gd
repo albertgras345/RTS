@@ -54,6 +54,10 @@ func radius() -> float:
 	return WORKER_RADIUS
 
 
+func is_idle() -> bool:
+	return super() and _job == Job.NONE
+
+
 func command_move(point: Vector2) -> void:
 	_job = Job.NONE
 	super(point)

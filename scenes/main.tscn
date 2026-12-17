@@ -98,6 +98,11 @@ layout_mode = 2
 size_flags_horizontal = 3
 text = "Join"
 
+[node name="AIButton" type="Button" parent="Lobby/Center/Panel/Margin/VBox"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "Play vs AI"
+
 [node name="Status" type="Label" parent="Lobby/Center/Panel/Margin/VBox"]
 unique_name_in_owner = true
 layout_mode = 2

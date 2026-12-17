@@ -27,6 +27,8 @@ const SPAWN_POINTS: Array[Vector2] = [
 	Vector2(200, 200), Vector2(1080, 520), Vector2(1080, 200), Vector2(200, 520),
 	Vector2(640, 120), Vector2(640, 600), Vector2(120, 360), Vector2(1160, 360),
 ]
+## Owner id for the computer opponent. Real peer ids are always positive.
+const AI_PEER_ID := -1
 const CLICK_RADIUS := 16.0
 const DRAG_THRESHOLD := 6.0
 
@@ -48,6 +50,18 @@ func start_server() -> void:
 	Network.player_joined.connect(_add_player)
 	Network.player_left.connect(_remove_player)
 	_add_player(1)
+
+
+## Server only: adds a computer opponent with its own base and units.
+func add_ai_player() -> void:
+	if not multiplayer.is_server() or _teams.has(AI_PEER_ID):
+		return
+	_add_player(AI_PEER_ID)
+	var ai := AIPlayer.new()
+	ai.name = "AI"
+	ai.peer_id = AI_PEER_ID
+	ai.base = SPAWN_POINTS[_teams[AI_PEER_ID] % SPAWN_POINTS.size()]
+	add_child(ai)
 
 
 func _add_player(peer_id: int) -> void:
@@ -99,6 +113,8 @@ func _on_deposited(peer_id: int, type: ResourceNode.Type, amount: int) -> void:
 
 
 func _send_stock(peer_id: int) -> void:
+	if peer_id < 0:
+		return  # The AI has no screen to show it on.
 	_receive_stock.rpc_id(peer_id, _stock[peer_id])
 
 

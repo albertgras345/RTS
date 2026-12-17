@@ -29,6 +29,10 @@ Each player starts with 3 soldiers, 2 archers and 4 workers.
 - Units walk round trees, rocks, bushes, veins and stockpiles (grid A* built per order, then smoothed into straight legs). Open ground costs nothing: if the straight line is clear they just walk it.
 - A group sent somewhere forms up facing the way it travelled: melee in front, ranged behind, workers at the back. Units keep their left/right order so they don't cross.
 
+## Computer opponent
+
+"Play vs AI" in the lobby (or `-- --ai`) hosts a match with one AI player. It runs only on the server and gives the same orders a player would. Every second: idle workers gather (spread over the resource types), the army defends if an enemy comes within 320 px of its base, waits at a rally point for the first 90 s, then hunts the nearest enemy. No production or retreating yet.
+
 ## Open questions
 
 - Who owns which systems (see CLAUDE.md ownership table).
