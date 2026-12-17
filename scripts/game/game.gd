@@ -88,7 +88,8 @@ func add_ai_player() -> void:
 	var ai := StrategicAI.new()
 	ai.name = "AI"
 	ai.peer_id = AI_PEER_ID
-	ai.base = SPAWN_POINTS[_teams[AI_PEER_ID] % SPAWN_POINTS.size()]
+	ai.base_cell = SPAWN_CELLS[_teams[AI_PEER_ID] % SPAWN_CELLS.size()]
+	ai.game = self
 	add_child(ai)
 
 
@@ -443,13 +444,23 @@ func request_place(type_id: int, origin: Vector2i, unit_names: PackedStringArray
 	var sender := multiplayer.get_remote_sender_id()
 	if sender == 0:
 		sender = 1
-	if not _teams.has(sender) or not can_place(type_id, origin):
+	var building := place_building(sender, type_id, origin)
+	if building == null:
 		return
-	var building := BuildingTypes.instantiate(type_id, origin, sender, _teams[sender])
+	for unit in _owned_units(unit_names):
+		if unit is Worker:
+			(unit as Worker).command_build(building)
+
+
+## Server only: places a blueprint of `type_id` for `peer_id` with its
+## top-left at `origin`, or returns null if it doesn't fit. Used by
+## request_place and by the StrategicAI.
+func place_building(peer_id: int, type_id: int, origin: Vector2i) -> Building:
+	if not _teams.has(peer_id) or not can_place(type_id, origin):
+		return null
+	var building := BuildingTypes.instantiate(type_id, origin, peer_id, _teams[peer_id])
 	if building is Storage:
 		(building as Storage).received.connect(add_stock)
 		building.completed.connect(_on_storage_completed.bind(building))
 	buildings.add_child(building, true)
-	for unit in _owned_units(unit_names):
-		if unit is Worker:
-			(unit as Worker).command_build(building)
+	return building

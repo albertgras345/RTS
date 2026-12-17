@@ -278,7 +278,7 @@ func _server_tick(_delta: float) -> bool:
 
 ## Server only: no order to carry out (may still auto-attack next frame).
 func is_idle() -> bool:
-	return not _moving and not is_attacking()
+	return not _moving and not is_attacking() and _attack_building == null
 
 
 ## Server only.
