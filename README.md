@@ -2,7 +2,7 @@
 
 Top-down 2D multiplayer RTS made with Godot 4.8.
 
-The current build is a networked prototype. Each player starts with a stockpile, 4 workers, 3 soldiers and some trees, rocks and berry bushes nearby. Workers gather wood, stone and food and carry it to the stockpile; soldiers fight. The resource count is shown top left. The host's server decides everything, and the clients see the positions it sends.
+The current build is a networked prototype. Each player starts with a stockpile, 4 workers, 3 soldiers and some trees, rocks, berry bushes and metal veins nearby. Workers gather wood, stone, food and metal and carry it to the stockpile; soldiers fight. The resource count is shown top left. The host's server decides everything, and the clients see the positions it sends.
 
 ## Setup (each PC, Windows)
 
@@ -34,7 +34,7 @@ The current build is a networked prototype. Each player starts with a stockpile,
 | Left click / drag | Select your units (Shift adds to the selection) |
 | Right click (ground) | Move selected units |
 | Right click (enemy) | Attack that unit |
-| Right click (tree, rock, bush) | Workers gather it; others walk there |
+| Right click (tree, rock, bush, metal vein) | Workers gather it; others walk there |
 | Right click (your stockpile) | Workers drop what they carry |
 | WASD / arrows | Pan camera |
 | Mouse wheel | Zoom |

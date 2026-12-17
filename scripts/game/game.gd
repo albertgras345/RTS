@@ -19,6 +19,7 @@ const BASE_RESOURCES := [
 	[ResourceNode.Type.WOOD, Vector2(-130, -30)], [ResourceNode.Type.WOOD, Vector2(-50, -120)],
 	[ResourceNode.Type.STONE, Vector2(120, -80)], [ResourceNode.Type.STONE, Vector2(150, -40)],
 	[ResourceNode.Type.FOOD, Vector2(-100, 90)], [ResourceNode.Type.FOOD, Vector2(-60, 115)],
+	[ResourceNode.Type.METAL, Vector2(130, 70)], [ResourceNode.Type.METAL, Vector2(160, 105)],
 ]
 const SPAWN_POINTS: Array[Vector2] = [
 	Vector2(200, 200), Vector2(1080, 520), Vector2(1080, 200), Vector2(200, 520),
@@ -50,7 +51,9 @@ func start_server() -> void:
 func _add_player(peer_id: int) -> void:
 	var team := _free_team()
 	_teams[peer_id] = team
-	_stock[peer_id] = PackedInt32Array([0, 0, 0])
+	var empty := PackedInt32Array()
+	empty.resize(ResourceNode.TYPE_NAMES.size())
+	_stock[peer_id] = empty
 	var base := SPAWN_POINTS[team % SPAWN_POINTS.size()]
 
 	var stockpile: Stockpile = STOCKPILE_SCENE.instantiate()

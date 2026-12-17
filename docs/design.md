@@ -8,9 +8,9 @@ Realistic medieval. No magic or fantasy creatures. Placeholder art is drawn in c
 
 ## Economy (logistics chain)
 
-1. **Workers** gather from resource nodes (trees -> wood, rocks -> stone, berry bushes -> food) and carry up to 10 units at a time to the nearest **stockpile** of their owner. *Implemented.*
+1. **Workers** gather from resource nodes (trees -> wood, rocks -> stone, berry bushes -> food, veins -> metal) and carry up to 10 units at a time to the nearest **stockpile** of their owner. *Implemented.*
 2. **Carts** (later) haul from stockpiles to a central **warehouse**.
-3. From the warehouse, goods go to **production buildings**: crafting, troop production, refining. *Later.*
+3. From the warehouse, goods go to **production buildings**: crafting, troop production, refining (e.g. metal ore -> iron). *Later.*
 
 Resources are only counted once they reach a stockpile. Carried goods are lost if a worker is given a different resource type.
 
