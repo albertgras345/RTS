@@ -20,6 +20,9 @@ Resources are only counted once they reach a stockpile. Carried goods are lost i
 |------|----|--------|-------|
 | Soldier | 100 | 10 / 0.8 s, range 48 | Attacks enemies within 140 px when idle, fights back |
 | Worker | 40 | 3 | Never starts a fight, doesn't fight back |
+| Archer | 60 | 7 / 1.2 s, range 170 | Speed 125 (others 140). Attacks enemies within 210 px when idle, fights back. Shoots from where it stands |
+
+Each player starts with 3 soldiers, 2 archers and 4 workers.
 
 ## Open questions
 

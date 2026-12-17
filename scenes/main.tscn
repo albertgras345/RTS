@@ -32,7 +32,7 @@ spawn_path = NodePath("../Buildings")
 [node name="Units" type="Node2D" parent="Game"]
 
 [node name="UnitSpawner" type="MultiplayerSpawner" parent="Game"]
-_spawnable_scenes = PackedStringArray("res://scenes/units/unit.tscn", "res://scenes/units/worker.tscn")
+_spawnable_scenes = PackedStringArray("res://scenes/units/unit.tscn", "res://scenes/units/worker.tscn", "res://scenes/units/archer.tscn")
 spawn_path = NodePath("../Units")
 
 [node name="SelectionOverlay" type="Node2D" parent="Game"]

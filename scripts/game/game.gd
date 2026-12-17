@@ -9,9 +9,11 @@ signal stock_changed(stock: PackedInt32Array)
 
 const UNIT_SCENE := preload("res://scenes/units/unit.tscn")
 const WORKER_SCENE := preload("res://scenes/units/worker.tscn")
+const ARCHER_SCENE := preload("res://scenes/units/archer.tscn")
 const RESOURCE_SCENE := preload("res://scenes/economy/resource_node.tscn")
 const STOCKPILE_SCENE := preload("res://scenes/buildings/stockpile.tscn")
 const SOLDIERS_PER_PLAYER := 3
+const ARCHERS_PER_PLAYER := 2
 const WORKERS_PER_PLAYER := 4
 ## Resource layout around each base: [type, offset from the base].
 const BASE_RESOURCES := [
@@ -70,6 +72,8 @@ func _add_player(peer_id: int) -> void:
 
 	for i in SOLDIERS_PER_PLAYER:
 		_spawn_unit(UNIT_SCENE, peer_id, team, base + Vector2(50 + i * 28, 50))
+	for i in ARCHERS_PER_PLAYER:
+		_spawn_unit(ARCHER_SCENE, peer_id, team, base + Vector2(64 + i * 28, 78))
 	for i in WORKERS_PER_PLAYER:
 		var worker: Worker = _spawn_unit(WORKER_SCENE, peer_id, team, base + Vector2(-40 + i * 24, 45))
 		worker.deposited.connect(_on_deposited)

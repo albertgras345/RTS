@@ -77,16 +77,16 @@ func _physics_process(delta: float) -> void:
 		_separate()
 		return
 	if _attack_target == null and not _moving and auto_aggro():
-		_attack_target = _find_enemy_in(AGGRO_RANGE)
+		_attack_target = _find_enemy_in(aggro_range())
 
 	if _attack_target:
 		var dist := position.distance_to(_attack_target.position)
-		if dist > ATTACK_RANGE:
-			position = position.move_toward(_attack_target.position, SPEED * delta)
+		if dist > attack_range():
+			position = position.move_toward(_attack_target.position, speed() * delta)
 		elif _cooldown == 0.0:
 			_strike(_attack_target)
 	elif _moving:
-		position = position.move_toward(_move_target, SPEED * delta)
+		position = position.move_toward(_move_target, speed() * delta)
 		if position.distance_to(_move_target) <= ARRIVE_DISTANCE:
 			_moving = false
 
@@ -116,13 +116,35 @@ func take_damage(amount: int, attacker: Unit) -> void:
 		_attack_target = attacker
 
 
-## Stats. Subclasses (e.g. Worker) override these.
+## Stats. Subclasses (e.g. Worker, Archer) override these.
 func max_hp() -> int:
 	return MAX_HP
 
 
 func damage() -> int:
 	return DAMAGE
+
+
+func speed() -> float:
+	return SPEED
+
+
+## Centre-to-centre distance from which this unit can hit.
+func attack_range() -> float:
+	return ATTACK_RANGE
+
+
+func attack_cooldown() -> float:
+	return ATTACK_COOLDOWN
+
+
+func aggro_range() -> float:
+	return AGGRO_RANGE
+
+
+## How long the attack visual lasts on every peer.
+func attack_visual_time() -> float:
+	return HIT_FLASH_TIME
 
 
 func auto_aggro() -> bool:
@@ -152,7 +174,7 @@ func is_enemy_of(other: Unit) -> bool:
 
 
 func _strike(target: Unit) -> void:
-	_cooldown = ATTACK_COOLDOWN
+	_cooldown = attack_cooldown()
 	_show_attack.rpc(target.position)
 	target.take_damage(damage(), self)
 
@@ -186,7 +208,7 @@ func _separate() -> void:
 @rpc("authority", "call_local", "unreliable")
 func _show_attack(target_position: Vector2) -> void:
 	_flash_to = target_position
-	_flash_time = HIT_FLASH_TIME
+	_flash_time = attack_visual_time()
 	queue_redraw()
 
 
@@ -201,12 +223,18 @@ func _draw() -> void:
 	if hp < max_hp() or selected:
 		_draw_health_bar()
 	if _flash_time > 0.0:
-		draw_line(Vector2.ZERO, to_local(_flash_to), Color(1, 0.95, 0.6), 2.0)
+		_draw_attack(to_local(_flash_to), 1.0 - _flash_time / attack_visual_time())
 
 
 ## Hook for subclasses to draw on top of the body.
 func _draw_extra() -> void:
 	pass
+
+
+## Hook for subclasses: draw the attack towards `to` (local coordinates).
+## `progress` goes from 0 when the attack starts to 1 when the visual ends.
+func _draw_attack(to: Vector2, _progress: float) -> void:
+	draw_line(Vector2.ZERO, to, Color(1, 0.95, 0.6), 2.0)
 
 
 func _draw_health_bar() -> void:
