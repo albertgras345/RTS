@@ -11,7 +11,7 @@ const UNIT_SCENE := preload("res://scenes/units/unit.tscn")
 const WORKER_SCENE := preload("res://scenes/units/worker.tscn")
 const RESOURCE_SCENE := preload("res://scenes/economy/resource_node.tscn")
 const SOLDIERS_PER_PLAYER := 3
-const WORKERS_PER_PLAYER := 4
+const WORKERS_PER_PLAYER := 8
 ## Resource clusters around each base, in cells from the base centre:
 ## [type, nodes]. Players start with no buildings and place their camps.
 const BASE_LAYOUT := [
@@ -86,7 +86,7 @@ func _add_player(peer_id: int) -> void:
 	for i in SOLDIERS_PER_PLAYER:
 		_spawn_unit(UNIT_SCENE, peer_id, team, NavGrid.centre_of(base + Vector2i(i - 1, -1)))
 	for i in WORKERS_PER_PLAYER:
-		var cell := base + Vector2i(i - 2, 1)
+		var cell := base + Vector2i(i - WORKERS_PER_PLAYER / 2, 1)
 		_spawn_unit(WORKER_SCENE, peer_id, team, NavGrid.centre_of(cell))
 	_send_stock(peer_id)
 

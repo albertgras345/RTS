@@ -14,8 +14,9 @@ const GATHER_INTERVAL := 0.5
 const GATHER_REACH := 10.0
 ## When a resource runs out, look for another of the same type this close.
 const SEARCH_RADIUS := 400.0
-## hp of wall a worker adds per second when building or repairing.
-const BUILD_RATE := 60.0
+## Seconds one worker needs to build a block from nothing (repairs take
+## the same fraction of this as the hp missing).
+const BLOCK_BUILD_TIME := 0.5
 ## Workers build a block from the next cell, not from inside it.
 const BUILD_REACH := 30.0
 
@@ -152,7 +153,7 @@ func _build_tick(delta: float) -> void:
 	if not _walk_to(target, BUILD_REACH, delta) or position.distance_to(target) > BUILD_REACH * 1.5:
 		return
 	# Whole hp points only; keep the fraction for the next frame.
-	_build_carry += BUILD_RATE * delta
+	_build_carry += _site.max_hp_of(_site_block) * delta / BLOCK_BUILD_TIME
 	var amount := int(_build_carry)
 	_build_carry -= amount
 	if amount > 0 and _site.work_block(_site_block, amount):
