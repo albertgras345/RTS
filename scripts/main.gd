@@ -1,5 +1,6 @@
 extends Node
-## Entry point: shows the lobby, then starts the match.
+## Entry point: main menu -> lobby (host / join / vs AI) -> match. Esc in a
+## match opens the pause menu (surrender, exit).
 ##
 ## Quick testing: pass "--host", "--join" or "--ai" (host vs computer) as user arguments
 ## (Debug > Customize Run Instances, after the "--" separator) to skip the lobby.
@@ -7,9 +8,19 @@ extends Node
 @onready var game: Node2D = $Game
 @onready var lobby: CanvasLayer = $Lobby
 @onready var hud: CanvasLayer = $HUD
+@onready var main_menu: CanvasLayer = $MainMenu
+@onready var pause_menu: CanvasLayer = $PauseMenu
 
 
 func _ready() -> void:
+	main_menu.play_requested.connect(func() -> void:
+		main_menu.hide()
+		lobby.show())
+	lobby.back_requested.connect(func() -> void:
+		lobby.hide()
+		main_menu.show())
+	pause_menu.is_placing = func() -> bool: return game.is_placing()
+	pause_menu.surrender_requested.connect(_surrender)
 	lobby.host_requested.connect(_host)
 	lobby.ai_requested.connect(_host_vs_ai)
 	lobby.join_requested.connect(_join)
@@ -21,7 +32,12 @@ func _ready() -> void:
 	Network.connection_failed.connect(func() -> void: lobby.set_status("Could not connect."))
 	Network.server_closed.connect(_back_to_lobby)
 
-	var args := OS.get_cmdline_user_args()
+	# Command-line shortcuts only apply at start-up, not after a surrender
+	# or a lost connection brings us back to the menu.
+	var args := OS.get_cmdline_user_args() if not Engine.has_meta("started") else PackedStringArray()
+	Engine.set_meta("started", true)
+	if "--ai" in args or "--host" in args or "--join" in args:
+		main_menu.hide()
 	if "--ai" in args:
 		_host_vs_ai.call_deferred()
 	elif "--host" in args:
@@ -35,8 +51,7 @@ func _host() -> void:
 	if err != OK:
 		lobby.set_status("Could not host (error %d). Is port %d in use?" % [err, Network.DEFAULT_PORT])
 		return
-	lobby.hide()
-	hud.show()
+	_enter_match()
 	game.start_server()
 
 
@@ -58,8 +73,24 @@ func _join(address: String) -> void:
 
 
 func _on_joined() -> void:
+	_enter_match()
+
+
+func _enter_match() -> void:
+	main_menu.hide()
 	lobby.hide()
 	hud.show()
+	pause_menu.in_match = true
+
+
+## You lose: the server removes everything of yours, then you leave the
+## match and go back to the main menu. If the host surrenders the match
+## ends for everyone.
+func _surrender() -> void:
+	game.request_surrender.rpc_id(1)
+	await get_tree().create_timer(0.3).timeout
+	Network.leave()
+	get_tree().reload_current_scene()
 
 
 func _back_to_lobby() -> void:
