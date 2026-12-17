@@ -36,6 +36,17 @@ const DOOR_COLOUR := Color("7a5230")
 ## must build; true (default, used by tests) places it already finished.
 var start_complete := true
 
+## Local only: whether this player has the building selected.
+var selected := false:
+	set(value):
+		selected = value
+		queue_redraw()
+## Local only: 0..1 while the player holds Delete to demolish it.
+var demolish_progress := 0.0:
+	set(value):
+		demolish_progress = value
+		queue_redraw()
+
 ## hp per block, same order as blocks(). Replicated.
 @export var block_hp := PackedInt32Array():
 	set(value):
@@ -270,6 +281,11 @@ func _draw() -> void:
 			draw_rect(Rect2(rect.position + Vector2(2, -5), Vector2((cell - 4) * ratio, 3)),
 					Color("e0604f") if ratio < 0.35 else Color("e0c84f"))
 	_draw_label(inner)
+	var whole := Rect2(Vector2.ZERO, Vector2(size_cells) * cell)
+	if selected:
+		draw_rect(whole.grow(3.0), Color.WHITE, false, 2.0)
+	if demolish_progress > 0.0:
+		draw_rect(Rect2(whole.position + Vector2(0, -10), Vector2(whole.size.x * demolish_progress, 5)), Color("e0604f"))
 
 
 ## Placeholder art until sprites: just the building's name (and what it

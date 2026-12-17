@@ -120,6 +120,8 @@ func command_attack_block(_building: Building, _index: int) -> void:
 
 
 func _server_tick(delta: float) -> bool:
+	if not is_instance_valid(home) or home.is_queued_for_deletion():
+		home = _find_new_home()
 	match _state:
 		State.MANUAL:
 			if not _moving:
@@ -130,6 +132,8 @@ func _server_tick(delta: float) -> bool:
 			_timer -= delta
 			if _timer <= 0.0:
 				_timer = IDLE_CHECK
+				if home == null:
+					return false  # Nowhere to take goods: wait for a storage.
 				_camp = _best_camp()
 				if _camp:
 					_state = State.TO_CAMP
@@ -206,6 +210,21 @@ func _load_from(camp: Camp) -> void:
 		new_load[type] += taken
 		space -= taken
 	cargo = new_load
+
+
+## Our storage was demolished: move to another finished storage of ours, or
+## none (the cart then waits).
+func _find_new_home() -> Storage:
+	var best: Storage = null
+	var best_dist := INF
+	for storage: Storage in get_tree().get_nodes_in_group("storages"):
+		if storage.owner_peer != owner_peer or not storage.is_complete or storage.is_queued_for_deletion():
+			continue
+		var dist := position.distance_squared_to(storage.centre())
+		if dist < best_dist:
+			best = storage
+			best_dist = dist
+	return best
 
 
 func _unload() -> void:
