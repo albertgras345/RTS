@@ -44,27 +44,35 @@ Two kinds: **troops** and **workers**. There are no fixed troop types: a troop i
 
 ### Equipment (troops only)
 
-Three slots, no backpack: **weapon**, **armour**, **shield**. Damage per hit = weapon damage - defence, at least 1.
+Three slots, no backpack: **weapon**, **armour**, **shield**. Every weapon deals one damage type: **cutting**, **piercing** or **blunt**. Damage per hit = weapon damage - armour protection against that type - shield, at least 1. Fractions carry over to the next hit (6.5 per hit is 6, 7, 6, 7...).
 
-| Weapon | Damage | Every | Reach | Aggro | Notes |
-|--------|--------|-------|-------|-------|-------|
-| Fists | 3 | 1.0 s | 36 | 140 | |
-| Sword | 10 | 0.8 s | 48 | 140 | |
-| Spear | 12 | 1.1 s | 64 | 150 | |
-| Bow | 7 | 1.2 s | 170 | 210 | Two-handed (no shield). Ranged |
+| Weapon | Damage | Type | Every | Reach | Aggro | Notes |
+|--------|--------|------|-------|-------|-------|-------|
+| Fists | 3 | Blunt | 1.0 s | 36 | 140 | |
+| Sword | 10 | Cutting | 0.8 s | 48 | 140 | |
+| Spear | 12 | Piercing | 1.1 s | 64 | 150 | |
+| Bow | 7 | Piercing | 1.2 s | 170 | 210 | Two-handed (no shield). Ranged |
 
-| Armour | Defence | Weight |
-|--------|---------|--------|
-| None | 0 | 0 |
-| Leather | 2 | 5 |
-| Mail | 4 | 20 |
+Armour: protection is damage taken off each hit of that type. **Maneuverability** slows attacks: a troop attacks at that % of its weapon's speed (full plate: a sword every 0.8 / 0.7 = 1.14 s). **Weight** slows walking: 1 px/s per point (troops walk at 145).
+
+| Tier | Armour | Cutting | Piercing | Blunt | Maneuverability | Weight |
+|------|--------|---------|----------|-------|-----------------|--------|
+| | None | 0 | 0 | 0 | 100 | 0 |
+| 1 | Gambeson | 3.5 | 1.5 | 3.5 | 85 | 8 |
+| 1 | Hardened leather | 2 | 3 | 1.5 | 100 | 5 |
+| 2 | Mail | 7 | 3.5 | 4 | 85 | 14 |
+| 2 | Scale | 6 | 5.5 | 5.5 | 65 | 19 |
+| 2 | Lamellar | 5 | 7 | 7 | 75 | 16 |
+| 3 | Brigandine | 8 | 7 | 6.5 | 90 | 21 |
+| 3 | Half plate | 9 | 8 | 8 | 80 | 25 |
+| 3 | Full plate | 10 | 9.5 | 8.5 | 70 | 32 |
 
 | Shield | Defence vs melee | vs arrows | Weight |
 |--------|------------------|-----------|--------|
 | None | 0 | 0 | 0 |
 | Round | 1 | 4 | 5 |
 
-Each player starts with 8 workers and 5 troops: 2 sword + leather + shield, 1 spear + leather + shield, 1 bow + leather, 1 bow without armour. Equipping in game (UI, and items coming from production) is still to do: the server API is `Unit.equip()`.
+Each player starts with 8 workers and 5 troops: 2 sword + hardened leather + shield, 1 spear + hardened leather + shield, 1 bow + hardened leather, 1 bow without armour.Equipping in game (UI, and items coming from production) is still to do: the server API is `Unit.equip()`.
 
 ## Movement
 

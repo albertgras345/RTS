@@ -79,6 +79,8 @@ var _attack_block := -1
 var _target_ordered := false
 var _retarget_timer := 0.0
 var _cooldown := 0.0
+## Damage below a whole hp point, kept for the next hit.
+var _damage_carry := 0.0
 var _path := PackedVector2Array()
 var _path_goal := Vector2.INF
 var _repath_timer := 0.0
@@ -194,11 +196,17 @@ func equip(new_weapon: Equipment.Weapon, new_armor: Equipment.Armor, new_shield:
 	return true
 
 
-## Server only. `amount` is the attacker's raw damage; armour and shield
-## take their share off it.
+## Server only. `amount` is the attacker's raw damage; armour (against the
+## attacker's damage type) and shield take their share off it. A hit with no
+## attacker counts as blunt.
 func take_damage(amount: int, attacker: Unit) -> void:
 	var from_ranged := is_instance_valid(attacker) and attacker.is_ranged()
-	hp -= maxi(amount - defence(from_ranged), 1)
+	var type := attacker.damage_type() if is_instance_valid(attacker) else Equipment.DamageType.BLUNT
+	# Whole hp points only; keep the fraction for the next hit.
+	_damage_carry += maxf(amount - defence(type, from_ranged), 1.0)
+	var lost := int(_damage_carry)
+	_damage_carry -= lost
+	hp -= lost
 	if hp <= 0:
 		queue_free()  # MultiplayerSpawner removes it on every client.
 		return
@@ -272,8 +280,13 @@ func attack_range() -> float:
 	return Equipment.reach(weapon)
 
 
+func damage_type() -> Equipment.DamageType:
+	return Equipment.damage_type(weapon)
+
+
+## Seconds between attacks: the weapon's speed, slowed by stiff armour.
 func attack_cooldown() -> float:
-	return Equipment.cooldown(weapon)
+	return Equipment.cooldown(weapon, armor)
 
 
 ## Idle units attack enemies that come this close.
@@ -285,8 +298,9 @@ func is_ranged() -> bool:
 	return Equipment.is_ranged(weapon)
 
 
-func defence(against_ranged: bool) -> int:
-	return Equipment.defence(armor, shield, against_ranged)
+## Damage taken off a hit of `type`.
+func defence(type: Equipment.DamageType, against_ranged: bool) -> float:
+	return Equipment.defence(armor, shield, type, against_ranged)
 
 
 ## Only troops carry equipment.
@@ -403,11 +417,10 @@ func _draw() -> void:
 ## Draws the equipment on top of the body. Worker and Cart override it.
 func _draw_extra() -> void:
 	var r := radius()
-	match armor:
-		Equipment.Armor.LEATHER:
-			draw_arc(Vector2.ZERO, r * 0.6, 0.0, TAU, 20, Color("7a5230"), 3.0)
-		Equipment.Armor.MAIL:
-			draw_arc(Vector2.ZERO, r * 0.6, 0.0, TAU, 20, Color("b8bcc2"), 3.0)
+	if armor != Equipment.Armor.NONE:
+		# Placeholder: a ring in the armour's colour, thicker each tier.
+		var width := 1.5 + Equipment.tier(armor) * 1.5
+		draw_arc(Vector2.ZERO, r * 0.6, 0.0, TAU, 20, Equipment.armor_colour(armor), width)
 	match weapon:
 		Equipment.Weapon.SWORD:
 			draw_line(Vector2(r * 0.5, r * 0.3), Vector2(r * 1.3, -r * 0.6), Color("d8dce0"), 2.0)
