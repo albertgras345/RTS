@@ -23,6 +23,5 @@ Resources are only counted once they reach a stockpile. Carried goods are lost i
 
 ## Open questions
 
-- Who owns which systems (see CLAUDE.md ownership table).
 - Population cap, building placement, how new units are produced.
 - Map: size, fog of war, terrain types.
