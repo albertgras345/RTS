@@ -6,6 +6,8 @@ extends Node2D
 ##   moves its units -> MultiplayerSynchronizer sends positions to everyone.
 
 signal stock_changed(stock: PackedInt32Array)
+## Local: whether one of our workers is selected (the build menu needs one).
+signal worker_selected_changed(selected: bool)
 
 const UNIT_SCENE := preload("res://scenes/units/unit.tscn")
 const WORKER_SCENE := preload("res://scenes/units/worker.tscn")
@@ -46,10 +48,26 @@ var _dragging := false
 var _camera_placed := false
 ## Local: BuildingTypes id being placed, or -1.
 var _placing := -1
+var _worker_selected := false
 
 
 func _ready() -> void:
 	units.child_entered_tree.connect(_on_unit_added)
+
+
+## Checked every frame so the build menu also closes when the selected
+## workers die.
+func _process(_delta: float) -> void:
+	var has_worker := false
+	for unit: Unit in units.get_children():
+		if unit is Worker and unit.selected and unit.is_mine():
+			has_worker = true
+			break
+	if has_worker != _worker_selected:
+		_worker_selected = has_worker
+		worker_selected_changed.emit(has_worker)
+		if not has_worker:
+			cancel_placing()
 
 
 ## Centre the camera on our base the first time one of our units appears.
