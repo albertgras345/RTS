@@ -1,24 +1,26 @@
 class_name Unit
 extends Node2D
-## One unit. Only the server moves it, fights with it and kills it; position
-## and hp are replicated to clients by the MultiplayerSynchronizer in
+## One unit; on its own (unit.tscn) it is a troop: an individual whose
+## fighting stats come from the weapon, armour and shield it carries (see
+## Equipment). Worker extends this with gathering and no equipment.
+## Only the server moves it, fights with it and kills it; position, hp and
+## equipment are replicated to clients by the MultiplayerSynchronizer in
 ## unit.tscn. Placeholder art is drawn in _draw() until real sprites land in
 ## assets/sprites/.
 
-const SPEED := 140.0
+const SPEED := 145.0
 const RADIUS := 12.0
-const MAX_HP := 100
-const DAMAGE := 10
+const MAX_HP := 80
+## Only used as a reference distance (e.g. by tests): a sword's reach.
 const ATTACK_RANGE := 48.0
-const ATTACK_COOLDOWN := 0.8
-## Idle units attack enemies that come this close.
-const AGGRO_RANGE := 140.0
 const ARRIVE_DISTANCE := 4.0
 ## Recompute the path when the goal moves this far (e.g. a chased enemy)...
 const REPATH_DISTANCE := 24.0
 ## ...or this often, in case the obstacles changed.
 const REPATH_TIME := 1.0
 const HIT_FLASH_TIME := 0.12
+const ARROW_FLIGHT_TIME := 0.25
+const ARROW_LENGTH := 10.0
 const TEAM_COLOURS: Array[Color] = [
 	Color("4fa3e0"), Color("e0604f"), Color("6fcf5f"), Color("e0c84f"),
 	Color("b06fe0"), Color("4fe0d0"), Color("e08f4f"), Color("d0d0d0"),
@@ -39,6 +41,20 @@ const TEAM_COLOURS: Array[Color] = [
 @export var hp: int = MAX_HP:
 	set(value):
 		hp = value
+		queue_redraw()
+
+## Equipped items. Change them with equip() on the server.
+@export var weapon: Equipment.Weapon = Equipment.Weapon.SWORD:
+	set(value):
+		weapon = value
+		queue_redraw()
+@export var armor: Equipment.Armor = Equipment.Armor.LEATHER:
+	set(value):
+		armor = value
+		queue_redraw()
+@export var shield: Equipment.Shield = Equipment.Shield.ROUND:
+	set(value):
+		shield = value
 		queue_redraw()
 
 ## Local only: whether this player has the unit selected.
@@ -143,9 +159,22 @@ func command_attack(target: Unit) -> void:
 	_forget_path()
 
 
-## Server only.
+## Server only: change what this troop carries. Returns false (and changes
+## nothing) if the loadout isn't allowed, e.g. a bow with a shield.
+func equip(new_weapon: Equipment.Weapon, new_armor: Equipment.Armor, new_shield: Equipment.Shield) -> bool:
+	if not can_equip() or not Equipment.is_valid(new_weapon, new_armor, new_shield):
+		return false
+	weapon = new_weapon
+	armor = new_armor
+	shield = new_shield
+	return true
+
+
+## Server only. `amount` is the attacker's raw damage; armour and shield
+## take their share off it.
 func take_damage(amount: int, attacker: Unit) -> void:
-	hp -= amount
+	var from_ranged := is_instance_valid(attacker) and attacker.is_ranged()
+	hp -= maxi(amount - defence(from_ranged), 1)
 	if hp <= 0:
 		queue_free()  # MultiplayerSpawner removes it on every client.
 		return
@@ -153,35 +182,48 @@ func take_damage(amount: int, attacker: Unit) -> void:
 		_attack_target = attacker
 
 
-## Stats. Subclasses (e.g. Worker, Archer) override these.
+## Stats, worked out from the equipment. Worker overrides them.
 func max_hp() -> int:
 	return MAX_HP
 
 
 func damage() -> int:
-	return DAMAGE
+	return Equipment.damage(weapon)
 
 
 func speed() -> float:
-	return SPEED
+	return SPEED - Equipment.weight(armor, shield)
 
 
 ## Centre-to-centre distance from which this unit can hit.
 func attack_range() -> float:
-	return ATTACK_RANGE
+	return Equipment.reach(weapon)
 
 
 func attack_cooldown() -> float:
-	return ATTACK_COOLDOWN
+	return Equipment.cooldown(weapon)
 
 
+## Idle units attack enemies that come this close.
 func aggro_range() -> float:
-	return AGGRO_RANGE
+	return Equipment.aggro(weapon)
+
+
+func is_ranged() -> bool:
+	return Equipment.is_ranged(weapon)
+
+
+func defence(against_ranged: bool) -> int:
+	return Equipment.defence(armor, shield, against_ranged)
+
+
+func can_equip() -> bool:
+	return true
 
 
 ## How long the attack visual lasts on every peer.
 func attack_visual_time() -> float:
-	return HIT_FLASH_TIME
+	return ARROW_FLIGHT_TIME if is_ranged() else HIT_FLASH_TIME
 
 
 func auto_aggro() -> bool:
@@ -265,15 +307,42 @@ func _draw() -> void:
 		_draw_attack(to_local(_flash_to), 1.0 - _flash_time / attack_visual_time())
 
 
-## Hook for subclasses to draw on top of the body.
+## Draws the equipment on top of the body. Worker overrides it.
 func _draw_extra() -> void:
-	pass
+	var r := radius()
+	match armor:
+		Equipment.Armor.LEATHER:
+			draw_arc(Vector2.ZERO, r * 0.6, 0.0, TAU, 20, Color("7a5230"), 3.0)
+		Equipment.Armor.MAIL:
+			draw_arc(Vector2.ZERO, r * 0.6, 0.0, TAU, 20, Color("b8bcc2"), 3.0)
+	match weapon:
+		Equipment.Weapon.SWORD:
+			draw_line(Vector2(r * 0.5, r * 0.3), Vector2(r * 1.3, -r * 0.6), Color("d8dce0"), 2.0)
+		Equipment.Weapon.SPEAR:
+			draw_line(Vector2(r * 0.4, r * 0.9), Vector2(r * 1.1, -r * 1.4), Color("8a5a2b"), 2.0)
+			draw_circle(Vector2(r * 1.1, -r * 1.4), 2.0, Color("d8dce0"))
+		Equipment.Weapon.BOW:
+			var centre := Vector2(r * 0.15, 0)
+			draw_arc(centre, r * 0.75, -PI / 2.6, PI / 2.6, 10, Color("5b3a1e"), 2.0)
+			var tip := centre + Vector2.from_angle(PI / 2.6) * r * 0.75
+			draw_line(tip, Vector2(tip.x, -tip.y), Color("f2e6c9"), 1.0)
+	if shield == Equipment.Shield.ROUND:
+		draw_circle(Vector2(-r * 0.75, r * 0.2), r * 0.45, Color("8a5a2b"))
+		draw_arc(Vector2(-r * 0.75, r * 0.2), r * 0.45, 0.0, TAU, 12, Color("4f361f"), 1.5)
 
 
-## Hook for subclasses: draw the attack towards `to` (local coordinates).
-## `progress` goes from 0 when the attack starts to 1 when the visual ends.
-func _draw_attack(to: Vector2, _progress: float) -> void:
-	draw_line(Vector2.ZERO, to, Color(1, 0.95, 0.6), 2.0)
+## Draws the attack towards `to` (local coordinates). `progress` goes from 0
+## when the attack starts to 1 when the visual ends.
+func _draw_attack(to: Vector2, progress: float) -> void:
+	if not is_ranged():
+		draw_line(Vector2.ZERO, to, Color(1, 0.95, 0.6), 2.0)
+		return
+	# The arrow flies to where the target stood (damage already landed).
+	var dir := to.normalized()
+	var head := to * clampf(progress, 0.0, 1.0)
+	draw_line(head - dir * ARROW_LENGTH, head, Color("3b2a1a"), 2.0)
+	draw_line(head, head - dir.rotated(0.5) * 4.0, Color("d0d0d0"), 1.5)
+	draw_line(head, head - dir.rotated(-0.5) * 4.0, Color("d0d0d0"), 1.5)
 
 
 func _draw_health_bar() -> void:
