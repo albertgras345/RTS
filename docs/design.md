@@ -57,7 +57,11 @@ Each player starts with 4 workers and 5 troops: 2 sword + leather + shield, 1 sp
 Two separate layers:
 
 - **Strategic AI** (`scripts/ai/strategic_ai.gd`): a computer-controlled enemy *player*. It gives orders to its side like a human would. "Play vs AI" in the lobby (or `-- --ai`) hosts a match against one. Every second: idle workers gather (spread over the resource types), the army defends if an enemy comes within 320 px of its base, waits at a rally point for the first 90 s, then hunts the nearest enemy. No production or retreating yet.
-- **Tactical AI**: how each *troop* carries out an order or fights on its own (who to hit, keeping distance, surrounding). Every troop has it, whether a human or the strategic AI owns it.
+- **Tactical AI** (`scripts/ai/tactical_ai.gd`): how each *troop* fights. Every troop has it, whether a human or the strategic AI owns it. Troops don't just walk straight at the nearest enemy:
+  - **Target choice**: a troop that picks its own target prefers close, wounded enemies that few allies are already hitting; melee troops go for enemy archers first, workers last. It reconsiders every 0.5 s and only switches for a clearly better target. A target the player ordered is never changed.
+  - **Surround**: melee troops on the same target spread round it (up to 70° apart) instead of piling up on one side, keeping their order round it.
+  - **Keep distance**: ranged troops shoot from where they stand if in range; while reloading they step back from melee enemies closer than 90 px.
+  - Not yet: retreating when badly hurt, protecting weaker allies, using terrain.
 
 ## Open questions
 

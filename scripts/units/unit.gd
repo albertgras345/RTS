@@ -67,6 +67,10 @@ var selected := false:
 var _move_target := Vector2.ZERO
 var _moving := false
 var _attack_target: Unit = null
+## True when the owner chose the target (keep it); false when the troop picked
+## it itself (the tactical AI may switch to a better one).
+var _target_ordered := false
+var _retarget_timer := 0.0
 var _cooldown := 0.0
 var _path := PackedVector2Array()
 var _path_goal := Vector2.INF
@@ -99,14 +103,15 @@ func _physics_process(delta: float) -> void:
 	if _server_tick(delta):
 		_separate()
 		return
-	if _attack_target == null and not _moving and auto_aggro():
-		_attack_target = _find_enemy_in(aggro_range())
+	_pick_target(delta)
 
 	if _attack_target:
-		var dist := position.distance_to(_attack_target.position)
-		if dist > attack_range():
-			_go_towards(_attack_target.position, delta)
-		elif _cooldown == 0.0:
+		# The tactical AI says where to stand (surround, keep distance...);
+		# hit whenever the target is in reach.
+		var spot := TacticalAI.fighting_position(self, _attack_target)
+		if position.distance_to(spot) > ARRIVE_DISTANCE:
+			_go_towards(spot, delta)
+		if _cooldown == 0.0 and position.distance_to(_attack_target.position) <= attack_range():
 			_strike(_attack_target)
 	elif _moving:
 		_go_towards(_move_target, delta)
@@ -114,6 +119,22 @@ func _physics_process(delta: float) -> void:
 			_moving = false
 
 	_separate()
+
+
+## Server only: idle troops find a target; self-picked targets are
+## reconsidered now and then. Ordered targets are never changed.
+func _pick_target(delta: float) -> void:
+	if not auto_aggro() or _moving:
+		return
+	if _attack_target == null:
+		_attack_target = TacticalAI.choose_target(self, aggro_range())
+		_target_ordered = false
+		_retarget_timer = TacticalAI.RETARGET_TIME
+	elif not _target_ordered:
+		_retarget_timer -= delta
+		if _retarget_timer <= 0.0:
+			_retarget_timer = TacticalAI.RETARGET_TIME
+			_attack_target = TacticalAI.choose_target(self, aggro_range(), _attack_target)
 
 
 ## Server only: one frame of walking to `goal` along a path round obstacles.
@@ -156,6 +177,7 @@ func command_move(point: Vector2) -> void:
 func command_attack(target: Unit) -> void:
 	_moving = false
 	_attack_target = target
+	_target_ordered = true
 	_forget_path()
 
 
@@ -180,6 +202,8 @@ func take_damage(amount: int, attacker: Unit) -> void:
 		return
 	if retaliates() and _attack_target == null and not _moving and is_instance_valid(attacker):
 		_attack_target = attacker
+		_target_ordered = false
+		_retarget_timer = TacticalAI.RETARGET_TIME
 
 
 ## Stats, worked out from the equipment. Worker overrides them.
@@ -254,6 +278,16 @@ func is_attacking() -> bool:
 	return is_instance_valid(_attack_target) and not _attack_target.is_queued_for_deletion()
 
 
+## Server only: who this unit is fighting, or null.
+func current_target() -> Unit:
+	return _attack_target if is_attacking() else null
+
+
+## Server only: between two attacks.
+func is_reloading() -> bool:
+	return _cooldown > 0.0
+
+
 func is_mine() -> bool:
 	return owner_peer == multiplayer.get_unique_id()
 
@@ -266,19 +300,6 @@ func _strike(target: Unit) -> void:
 	_cooldown = attack_cooldown()
 	_show_attack.rpc(target.position)
 	target.take_damage(damage(), self)
-
-
-func _find_enemy_in(radius: float) -> Unit:
-	var best: Unit = null
-	var best_dist := radius
-	for other: Unit in get_tree().get_nodes_in_group("units"):
-		if other == self or not is_enemy_of(other) or other.is_queued_for_deletion():
-			continue
-		var dist := position.distance_to(other.position)
-		if dist <= best_dist:
-			best = other
-			best_dist = dist
-	return best
 
 
 ## Push apart from overlapping units so groups don't stack on one point,
