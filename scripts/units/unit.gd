@@ -63,6 +63,17 @@ const TEAM_COLOURS: Array[Color] = [
 		mounted = value
 		queue_redraw()
 
+## Direction the unit faces (radians, 0 = right): towards what it fights,
+## else where it walks. A shield only blocks hits from the front.
+@export var facing := 0.0:
+	set(value):
+		facing = value
+		queue_redraw()
+
+## Server only: the shield this troop had when it broke, so it can get the
+## same one back paying only for it (restore_shield). NONE if nothing lost.
+var lost_shield := Equipment.Shield.NONE
+
 ## Local only: whether this player has the unit selected.
 var selected := false:
 	set(value):
@@ -81,6 +92,8 @@ var _retarget_timer := 0.0
 var _cooldown := 0.0
 ## Damage below a whole hp point, kept for the next hit.
 var _damage_carry := 0.0
+## Shield blocks and breaks. Seed it for repeatable fights (tests).
+var rng := RandomNumberGenerator.new()
 var _path := PackedVector2Array()
 var _path_goal := Vector2.INF
 var _repath_timer := 0.0
@@ -112,7 +125,9 @@ func _physics_process(delta: float) -> void:
 	if not is_instance_valid(_attack_building) or not _attack_building.can_be_hit(_attack_block):
 		_attack_building = null
 		_attack_block = -1
+	var before := position
 	if _server_tick(delta):
+		_face(before)
 		_separate()
 		return
 	_pick_target(delta)
@@ -126,7 +141,22 @@ func _physics_process(delta: float) -> void:
 		if _walk_to(_path_goal, ARRIVE_DISTANCE, delta):
 			_moving = false
 
+	_face(before)
 	_separate()
+
+
+## Server only: face what we fight, else the way we walked this frame.
+func _face(before: Vector2) -> void:
+	var dir := Vector2.ZERO
+	if is_attacking():
+		dir = _attack_target.position - position
+	elif is_instance_valid(_attack_building):
+		dir = _attack_building.block_centre(_attack_block) - position
+	else:
+		dir = position - before
+	# Small changes aren't worth replicating.
+	if dir.length() > 0.5 and absf(angle_difference(facing, dir.angle())) > 0.05:
+		facing = dir.angle()
 
 
 ## Server only: idle troops find a target; self-picked targets are
@@ -186,24 +216,55 @@ func _clear_orders() -> void:
 
 
 ## Server only: change what this troop carries. Returns false (and changes
-## nothing) if the loadout isn't allowed, e.g. a bow with a shield.
+## nothing) if the loadout isn't allowed, e.g. a bow with a shield, or a
+## two-handed weapon on horseback. Clears any lost shield.
 func equip(new_weapon: Equipment.Weapon, new_armor: Equipment.Armor, new_shield: Equipment.Shield) -> bool:
-	if not can_equip() or not Equipment.is_valid(new_weapon, new_armor, new_shield):
+	if not can_equip() or not Equipment.is_valid(new_weapon, new_armor, new_shield, mounted):
 		return false
 	weapon = new_weapon
 	armor = new_armor
 	shield = new_shield
+	lost_shield = Equipment.Shield.NONE
 	return true
 
 
-## Server only. `amount` is the attacker's raw damage; armour (against the
-## attacker's damage type) and shield take their share off it. A hit with no
-## attacker counts as blunt.
+## Server only: give back the shield that broke (the caller charges for
+## it). False if none was lost or it can't be carried with today's weapon.
+func restore_shield() -> bool:
+	if lost_shield == Equipment.Shield.NONE or not Equipment.is_valid(weapon, armor, lost_shield, mounted):
+		return false
+	shield = lost_shield
+	lost_shield = Equipment.Shield.NONE
+	return true
+
+
+## Server only: a troop with a one-handed weapon (or none) can ride.
+func can_mount() -> bool:
+	return can_equip() and not mounted and Equipment.hands(weapon) == 1
+
+
+## Server only: hit by `attacker`'s weapon. Uses the attacker's damage type
+## that does most against our armour; a frontal hit may be blocked.
+func take_hit(attacker: Unit) -> void:
+	_receive(attacker.damage_by_type(), attacker)
+
+
+## Server only: `amount` of blunt damage, e.g. from a test or a trap. Armour
+## takes its share; with an `attacker` in front, the shield may block it.
 func take_damage(amount: int, attacker: Unit) -> void:
-	var from_ranged := is_instance_valid(attacker) and attacker.is_ranged()
-	var type := attacker.damage_type() if is_instance_valid(attacker) else Equipment.DamageType.BLUNT
+	_receive([0.0, 0.0, float(amount)], attacker)
+
+
+func _receive(by_type: Array, attacker: Unit) -> void:
+	var hit := Equipment.best_hit(by_type, armor)
+	var amount: float = hit[1]
+	if _blocks(attacker):
+		amount = amount * Equipment.BLUNT_THROUGH_BLOCK if hit[0] == Equipment.DamageType.BLUNT else 0.0
+		if rng.randf() < Equipment.BREAK_CHANCE:
+			lost_shield = shield
+			shield = Equipment.Shield.NONE
 	# Whole hp points only; keep the fraction for the next hit.
-	_damage_carry += maxf(amount - defence(type, from_ranged), 1.0)
+	_damage_carry += amount
 	var lost := int(_damage_carry)
 	_damage_carry -= lost
 	hp -= lost
@@ -215,6 +276,17 @@ func take_damage(amount: int, attacker: Unit) -> void:
 		_attack_target = attacker
 		_target_ordered = false
 		_retarget_timer = TacticalAI.RETARGET_TIME
+
+
+## Server only: whether our shield stops this hit: the attacker must be in
+## front of us, then it's a roll of BLOCK_CHANCE.
+func _blocks(attacker: Unit) -> bool:
+	if shield == Equipment.Shield.NONE or not is_instance_valid(attacker):
+		return false
+	var to_attacker := (attacker.position - position).angle()
+	if absf(angle_difference(facing, to_attacker)) > Equipment.FRONT_ARC / 2.0:
+		return false
+	return rng.randf() < Equipment.BLOCK_CHANCE
 
 
 ## Walk towards `point` along the nav grid; returns true once within
@@ -266,12 +338,22 @@ func max_hp() -> int:
 	return MAX_HP
 
 
+## Highest raw damage of any type; buildings take this.
 func damage() -> int:
 	return Equipment.damage(weapon)
 
 
+## Raw damage by type [cutting, piercing, blunt]. Unarmed units (and Worker,
+## Cart, Horse, which override damage()) hit with damage() as blunt.
+func damage_by_type() -> Array:
+	if weapon == Equipment.Weapon.NONE:
+		return [0.0, 0.0, float(damage())]
+	return Equipment.damage_by_type(weapon)
+
+
+## Walking speed: everything carried slows the troop down.
 func speed() -> float:
-	var on_foot := SPEED - Equipment.weight(armor, shield)
+	var on_foot := SPEED - Equipment.weight(weapon, armor, shield)
 	return on_foot * MOUNTED_SPEED_FACTOR if mounted else on_foot
 
 
@@ -280,11 +362,8 @@ func attack_range() -> float:
 	return Equipment.reach(weapon)
 
 
-func damage_type() -> Equipment.DamageType:
-	return Equipment.damage_type(weapon)
-
-
-## Seconds between attacks: the weapon's speed, slowed by stiff armour.
+## Seconds between attacks (or shots): the weapon's speed, slowed by stiff
+## armour. It keeps running while the troop moves.
 func attack_cooldown() -> float:
 	return Equipment.cooldown(weapon, armor)
 
@@ -296,11 +375,6 @@ func aggro_range() -> float:
 
 func is_ranged() -> bool:
 	return Equipment.is_ranged(weapon)
-
-
-## Damage taken off a hit of `type`.
-func defence(type: Equipment.DamageType, against_ranged: bool) -> float:
-	return Equipment.defence(armor, shield, type, against_ranged)
 
 
 ## Only troops carry equipment.
@@ -362,7 +436,7 @@ func is_enemy_of(other: Unit) -> bool:
 func _strike(target: Unit) -> void:
 	_cooldown = attack_cooldown()
 	_show_attack.rpc(target.position)
-	target.take_damage(damage(), self)
+	target.take_hit(self)
 
 
 func _strike_block(building: Building, index: int) -> void:
@@ -415,26 +489,47 @@ func _draw() -> void:
 
 
 ## Draws the equipment on top of the body. Worker and Cart override it.
+## Placeholder art, turned to `facing`: +x is ahead, +y the right hand.
 func _draw_extra() -> void:
 	var r := radius()
 	if armor != Equipment.Armor.NONE:
-		# Placeholder: a ring in the armour's colour, thicker each tier.
+		# A ring in the armour's colour, thicker each tier.
 		var width := 1.5 + Equipment.tier(armor) * 1.5
 		draw_arc(Vector2.ZERO, r * 0.6, 0.0, TAU, 20, Equipment.armor_colour(armor), width)
+	draw_set_transform(Vector2.ZERO, facing)
+	var wood := Color("8a5a2b")
+	var steel := Color("d8dce0")
+	var hand := Vector2(0.0, r * 0.6)
 	match weapon:
-		Equipment.Weapon.SWORD:
-			draw_line(Vector2(r * 0.5, r * 0.3), Vector2(r * 1.3, -r * 0.6), Color("d8dce0"), 2.0)
+		Equipment.Weapon.AXE:
+			draw_line(hand, hand + Vector2(r * 1.3, 0.0), wood, 2.0)
+			draw_rect(Rect2(hand + Vector2(r * 1.0, -r * 0.5), Vector2(r * 0.35, r * 0.65)), steel)
 		Equipment.Weapon.SPEAR:
-			draw_line(Vector2(r * 0.4, r * 0.9), Vector2(r * 1.1, -r * 1.4), Color("8a5a2b"), 2.0)
-			draw_circle(Vector2(r * 1.1, -r * 1.4), 2.0, Color("d8dce0"))
+			draw_line(hand - Vector2(r * 0.5, 0.0), hand + Vector2(r * 1.7, 0.0), wood, 2.0)
+			draw_circle(hand + Vector2(r * 1.7, 0.0), 2.0, steel)
 		Equipment.Weapon.BOW:
 			var centre := Vector2(r * 0.15, 0)
 			draw_arc(centre, r * 0.75, -PI / 2.6, PI / 2.6, 10, Color("5b3a1e"), 2.0)
 			var tip := centre + Vector2.from_angle(PI / 2.6) * r * 0.75
 			draw_line(tip, Vector2(tip.x, -tip.y), Color("f2e6c9"), 1.0)
+		Equipment.Weapon.SWORD:
+			draw_line(hand + Vector2(r * 0.2, 0.0), hand + Vector2(r * 1.4, 0.0), steel, 2.0)
+			draw_line(hand + Vector2(r * 0.35, -r * 0.25), hand + Vector2(r * 0.35, r * 0.25), wood, 2.0)
+		Equipment.Weapon.MACE:
+			draw_line(hand + Vector2(r * 0.2, 0.0), hand + Vector2(r * 1.0, 0.0), wood, 2.0)
+			draw_circle(hand + Vector2(r * 1.15, 0.0), r * 0.28, Color("6b6f75"))
+		Equipment.Weapon.CROSSBOW:
+			draw_line(Vector2.ZERO, Vector2(r * 1.3, 0.0), wood, 3.0)
+			draw_line(Vector2(r * 1.1, -r * 0.7), Vector2(r * 1.1, r * 0.7), steel, 2.0)
+		Equipment.Weapon.HALBERD:
+			draw_line(hand - Vector2(r * 0.5, 0.0), hand + Vector2(r * 1.8, 0.0), wood, 2.0)
+			draw_rect(Rect2(hand + Vector2(r * 1.3, -r * 0.55), Vector2(r * 0.3, r * 0.55)), steel)
+			draw_circle(hand + Vector2(r * 1.8, 0.0), 2.0, steel)
 	if shield == Equipment.Shield.ROUND:
-		draw_circle(Vector2(-r * 0.75, r * 0.2), r * 0.45, Color("8a5a2b"))
-		draw_arc(Vector2(-r * 0.75, r * 0.2), r * 0.45, 0.0, TAU, 12, Color("4f361f"), 1.5)
+		var at := Vector2(r * 0.55, -r * 0.65)  # Left arm, held ahead.
+		draw_circle(at, r * 0.45, wood)
+		draw_arc(at, r * 0.45, 0.0, TAU, 12, Color("4f361f"), 1.5)
+	draw_set_transform(Vector2.ZERO, 0.0)
 
 
 ## Draws the attack towards `to` (local coordinates). `progress` goes from 0

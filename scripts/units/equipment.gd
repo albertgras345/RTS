@@ -3,17 +3,34 @@ extends RefCounted
 ## What a troop can carry: one weapon, one armour, one shield. A troop's
 ## fighting stats come from what it has equipped; workers carry nothing.
 ##
-## Every weapon deals one damage type: cutting, piercing or blunt.
-## Damage taken per hit = attacker's weapon damage - defender's protection
-## against that type (armour), - shield (better against arrows), at least 1.
+## Damage types: cutting, piercing, blunt. A weapon has a damage value for
+## each type it can deal (an axe cuts and bludgeons). Each hit uses the type
+## that does the most damage against the target's armour:
+##   damage = max over the weapon's types of (weapon damage - armour
+##   protection against that type), at least 1.
 ## Fractions carry over to the next hit, so 6.5 per hit is 6, 7, 6, 7...
 ##
-## Armour also has maneuverability (100 = moves freely): a troop attacks at
-## maneuverability % of its weapon's speed. And weight: each point is 1 px/s
-## less walking speed.
+## A shield blocks BLOCK_CHANCE of the hits that come from the front
+## (FRONT_ARC): a blocked cut or thrust does nothing, a blocked blunt hit
+## still does BLUNT_THROUGH_BLOCK of its damage. Each block has BREAK_CHANCE
+## of breaking the shield.
+##
+## Armour maneuverability (100 = moves freely): a troop attacks (or reloads)
+## at maneuverability % of its weapon's speed. Weight (armour + weapon +
+## shield): each point is 1 px/s less walking speed.
+##
+## On horseback only one-handed weapons (with or without a shield).
 
 enum DamageType { CUT, PIERCE, BLUNT }
-enum Weapon { NONE, SWORD, SPEAR, BOW }
+enum Weapon {
+	NONE,
+	# Tier 1.
+	AXE, SPEAR, BOW,
+	# Tier 2.
+	SWORD, MACE, CROSSBOW,
+	# Tier 3.
+	HALBERD,
+}
 enum Armor {
 	NONE,
 	# Tier 1: basic protection.
@@ -26,21 +43,25 @@ enum Armor {
 enum Shield { NONE, ROUND }
 
 const DAMAGE_TYPE_NAMES: Array[String] = ["Cutting", "Piercing", "Blunt"]
-const WEAPON_NAMES: Array[String] = ["Fists", "Sword", "Spear", "Bow"]
+const WEAPON_NAMES: Array[String] = ["Fists", "Axe", "Spear", "Bow", "Sword", "Mace", "Crossbow", "Halberd"]
 const ARMOR_NAMES: Array[String] = [
 	"No armour", "Gambeson", "Hardened leather", "Mail", "Scale", "Lamellar",
 	"Brigandine", "Half plate", "Full plate",
 ]
 const SHIELD_NAMES: Array[String] = ["No shield", "Round shield"]
 
-## Per Weapon: damage, damage type, reach (centre to centre), seconds between
-## hits, distance at which an idle troop notices enemies, needs both hands,
-## ranged.
+## Per Weapon: tier, hands needed, damage by type [cutting, piercing, blunt]
+## (0 = can't deal that type), reach (centre to centre), seconds between hits,
+## distance at which an idle troop notices enemies, ranged, weight.
 const WEAPON_STATS: Array[Dictionary] = [
-	{"damage": 3, "type": DamageType.BLUNT, "reach": 36.0, "cooldown": 1.0, "aggro": 140.0, "two_handed": false, "ranged": false},
-	{"damage": 10, "type": DamageType.CUT, "reach": 48.0, "cooldown": 0.8, "aggro": 140.0, "two_handed": false, "ranged": false},
-	{"damage": 12, "type": DamageType.PIERCE, "reach": 64.0, "cooldown": 1.1, "aggro": 150.0, "two_handed": false, "ranged": false},
-	{"damage": 7, "type": DamageType.PIERCE, "reach": 170.0, "cooldown": 1.2, "aggro": 210.0, "two_handed": true, "ranged": true},
+	{"tier": 0, "hands": 1, "damage": [0.0, 0.0, 3.0], "reach": 36.0, "cooldown": 1.0, "aggro": 140.0, "ranged": false, "weight": 0.0},
+	{"tier": 1, "hands": 2, "damage": [12.0, 0.0, 10.0], "reach": 52.0, "cooldown": 1.3, "aggro": 140.0, "ranged": false, "weight": 5.0},
+	{"tier": 1, "hands": 2, "damage": [0.0, 13.0, 0.0], "reach": 70.0, "cooldown": 1.1, "aggro": 150.0, "ranged": false, "weight": 5.0},
+	{"tier": 1, "hands": 2, "damage": [0.0, 9.0, 0.0], "reach": 170.0, "cooldown": 1.0, "aggro": 210.0, "ranged": true, "weight": 2.0},
+	{"tier": 2, "hands": 1, "damage": [12.0, 7.0, 0.0], "reach": 46.0, "cooldown": 0.8, "aggro": 140.0, "ranged": false, "weight": 3.0},
+	{"tier": 2, "hands": 1, "damage": [0.0, 6.0, 15.0], "reach": 40.0, "cooldown": 1.1, "aggro": 140.0, "ranged": false, "weight": 5.0},
+	{"tier": 2, "hands": 2, "damage": [0.0, 16.0, 0.0], "reach": 220.0, "cooldown": 1.5, "aggro": 250.0, "ranged": true, "weight": 5.0},
+	{"tier": 3, "hands": 2, "damage": [15.0, 15.0, 0.0], "reach": 68.0, "cooldown": 1.2, "aggro": 150.0, "ranged": false, "weight": 8.0},
 ]
 ## Per Armor: tier, damage taken off each hit by type [cutting, piercing,
 ## blunt], maneuverability (%), weight, placeholder colour.
@@ -55,26 +76,63 @@ const ARMOR_STATS: Array[Dictionary] = [
 	{"tier": 3, "protection": [9.0, 8.0, 8.0], "maneuverability": 80.0, "weight": 25.0, "colour": Color("dfe3e8")},
 	{"tier": 3, "protection": [10.0, 9.5, 8.5], "maneuverability": 70.0, "weight": 32.0, "colour": Color("ffffff")},
 ]
-## Per Shield: damage taken off melee hits, off arrows, weight.
+## Per Shield: tier, weight.
 const SHIELD_STATS: Array[Dictionary] = [
-	{"melee": 0.0, "ranged": 0.0, "weight": 0.0},
-	{"melee": 1.0, "ranged": 4.0, "weight": 5.0},
+	{"tier": 0, "weight": 0.0},
+	{"tier": 2, "weight": 5.0},
 ]
+## Share of frontal hits a shield blocks.
+const BLOCK_CHANCE := 0.3
+## Chance that a block breaks the shield.
+const BREAK_CHANCE := 0.1
+## Share of a blocked blunt hit's damage that still gets through.
+const BLUNT_THROUGH_BLOCK := 0.2
+## A shield only blocks hits from attackers within this arc ahead (radians).
+const FRONT_ARC := deg_to_rad(120.0)
 
 
+## Highest raw damage of any type (used against buildings).
 static func damage(weapon: Weapon) -> int:
+	var best := 0.0
+	for amount: float in WEAPON_STATS[weapon]["damage"]:
+		best = maxf(best, amount)
+	return roundi(best)
+
+
+## Raw damage by type [cutting, piercing, blunt].
+static func damage_by_type(weapon: Weapon) -> Array:
 	return WEAPON_STATS[weapon]["damage"]
 
 
-static func damage_type(weapon: Weapon) -> DamageType:
-	return WEAPON_STATS[weapon]["type"]
+## Of the damage types in `by_type`, the one that does the most against
+## `armor`, and that damage before the shield: [type, damage]. At least 1.
+static func best_hit(by_type: Array, armor: Armor) -> Array:
+	var best_type := DamageType.BLUNT
+	var best := -INF
+	for type: DamageType in DamageType.values():
+		if by_type[type] <= 0.0:
+			continue
+		var amount: float = by_type[type] - protection(armor, type)
+		if amount > best:
+			best = amount
+			best_type = type
+	return [best_type, maxf(best, 1.0)]
+
+
+static func tier_of_weapon(weapon: Weapon) -> int:
+	return WEAPON_STATS[weapon]["tier"]
+
+
+static func hands(weapon: Weapon) -> int:
+	return WEAPON_STATS[weapon]["hands"]
 
 
 static func reach(weapon: Weapon) -> float:
 	return WEAPON_STATS[weapon]["reach"]
 
 
-## Seconds between hits: the weapon's own speed, slowed by stiff armour.
+## Seconds between hits (or shots): the weapon's own speed, slowed by stiff
+## armour.
 static func cooldown(weapon: Weapon, armor: Armor) -> float:
 	return WEAPON_STATS[weapon]["cooldown"] * 100.0 / maneuverability(armor)
 
@@ -87,13 +145,17 @@ static func is_ranged(weapon: Weapon) -> bool:
 	return WEAPON_STATS[weapon]["ranged"]
 
 
-## False for loadouts that can't be carried, e.g. a bow with a shield.
-static func is_valid(weapon: Weapon, _armor: Armor, shield: Shield) -> bool:
-	return not (WEAPON_STATS[weapon]["two_handed"] and shield != Shield.NONE)
+## False for loadouts that can't be carried: a shield with a two-handed
+## weapon, or a two-handed weapon on horseback.
+static func is_valid(weapon: Weapon, _armor: Armor, shield: Shield, mounted := false) -> bool:
+	if hands(weapon) == 2 and (shield != Shield.NONE or mounted):
+		return false
+	return true
 
 
-static func weight(armor: Armor, shield: Shield) -> float:
-	return ARMOR_STATS[armor]["weight"] + SHIELD_STATS[shield]["weight"]
+## Total weight carried: armour, weapon and shield.
+static func weight(weapon: Weapon, armor: Armor, shield: Shield) -> float:
+	return ARMOR_STATS[armor]["weight"] + WEAPON_STATS[weapon]["weight"] + SHIELD_STATS[shield]["weight"]
 
 
 static func tier(armor: Armor) -> int:
@@ -104,15 +166,9 @@ static func maneuverability(armor: Armor) -> float:
 	return ARMOR_STATS[armor]["maneuverability"]
 
 
-## Damage the armour alone takes off a hit of `type`.
+## Damage the armour takes off a hit of `type`.
 static func protection(armor: Armor, type: DamageType) -> float:
 	return ARMOR_STATS[armor]["protection"][type]
-
-
-## Damage taken off a hit of `type`: armour plus shield.
-static func defence(armor: Armor, shield: Shield, type: DamageType, against_ranged: bool) -> float:
-	var from_shield: float = SHIELD_STATS[shield]["ranged" if against_ranged else "melee"]
-	return protection(armor, type) + from_shield
 
 
 static func armor_colour(armor: Armor) -> Color:

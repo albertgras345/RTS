@@ -29,12 +29,14 @@ const POP_SEND_INTERVAL := 0.5
 const RESOURCE_SCENE := preload("res://scenes/economy/resource_node.tscn")
 ## Each player's starting troops: [weapon, armour, shield, cell from the
 ## base centre]. A troop is defined by what it carries (see Equipment).
+## Provisional (the final game may start without troops): one of each kind
+## to try the weapons out.
 const STARTING_TROOPS := [
-	[Equipment.Weapon.SWORD, Equipment.Armor.HARDENED_LEATHER, Equipment.Shield.ROUND, Vector2i(-1, -1)],
-	[Equipment.Weapon.SWORD, Equipment.Armor.HARDENED_LEATHER, Equipment.Shield.ROUND, Vector2i(0, -1)],
-	[Equipment.Weapon.SPEAR, Equipment.Armor.HARDENED_LEATHER, Equipment.Shield.ROUND, Vector2i(1, -1)],
-	[Equipment.Weapon.BOW, Equipment.Armor.HARDENED_LEATHER, Equipment.Shield.NONE, Vector2i(-1, -2)],
-	[Equipment.Weapon.BOW, Equipment.Armor.NONE, Equipment.Shield.NONE, Vector2i(1, -2)],
+	[Equipment.Weapon.SWORD, Equipment.Armor.MAIL, Equipment.Shield.ROUND, Vector2i(-1, -1)],
+	[Equipment.Weapon.MACE, Equipment.Armor.GAMBESON, Equipment.Shield.ROUND, Vector2i(0, -1)],
+	[Equipment.Weapon.SPEAR, Equipment.Armor.HARDENED_LEATHER, Equipment.Shield.NONE, Vector2i(1, -1)],
+	[Equipment.Weapon.AXE, Equipment.Armor.GAMBESON, Equipment.Shield.NONE, Vector2i(-1, -2)],
+	[Equipment.Weapon.BOW, Equipment.Armor.HARDENED_LEATHER, Equipment.Shield.NONE, Vector2i(1, -2)],
 ]
 const WORKERS_PER_PLAYER := 8
 ## Resource clusters around each base, in cells from the base centre:
@@ -541,7 +543,8 @@ func _owned_units(unit_names: PackedStringArray) -> Array[Unit]:
 
 
 ## Runs on the server. Right click on one of our horses: the first selected
-## troop on foot walks to it and mounts it; the rest just walk there.
+## troop on foot that can ride (one-handed weapon) walks to it and mounts it;
+## the rest just walk there.
 @rpc("any_peer", "call_local", "reliable")
 func request_mount(unit_names: PackedStringArray, horse_name: String) -> void:
 	if not multiplayer.is_server():
@@ -552,7 +555,7 @@ func request_mount(unit_names: PackedStringArray, horse_name: String) -> void:
 		return
 	var rider: Unit = null
 	for unit in owned:
-		if rider == null and unit.can_equip() and not unit.mounted and horse not in _mounting.values():
+		if rider == null and unit.can_mount() and horse not in _mounting.values():
 			rider = unit
 			_mounting[unit] = horse
 		unit.command_move(horse.position)
@@ -567,6 +570,8 @@ func _physics_process(_delta: float) -> void:
 		if not is_instance_valid(troop) or not is_instance_valid(horse) \
 				or troop.is_queued_for_deletion() or horse.is_queued_for_deletion():
 			_mounting.erase(troop)
+		elif not troop.can_mount():
+			_mounting.erase(troop)  # Re-equipped with a two-handed weapon on the way.
 		elif troop.position.distance_to(horse.position) <= MOUNT_REACH:
 			_mounting.erase(troop)
 			troop.position = horse.position
