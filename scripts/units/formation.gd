@@ -9,8 +9,6 @@ extends RefCounted
 
 const SPACING := 30.0
 const MAX_COLUMNS := 8
-## A unit whose attack reaches further than this counts as ranged.
-const RANGED_FROM := 100.0
 
 
 ## Returns a slot (world position) for every unit in `units`.
@@ -53,10 +51,6 @@ static func plan(units: Array[Unit], point: Vector2) -> Dictionary[Unit, Vector2
 	return slots
 
 
-static func is_ranged(unit: Unit) -> bool:
-	return unit.attack_range() > RANGED_FROM
-
-
 static func _groups(units: Array[Unit]) -> Array[Array]:
 	var melee: Array[Unit] = []
 	var ranged: Array[Unit] = []
@@ -64,7 +58,7 @@ static func _groups(units: Array[Unit]) -> Array[Array]:
 	for unit in units:
 		if unit is Worker:
 			workers.append(unit)
-		elif is_ranged(unit):
+		elif unit.is_ranged():
 			ranged.append(unit)
 		else:
 			melee.append(unit)

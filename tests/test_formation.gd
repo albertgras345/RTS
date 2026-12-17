@@ -5,7 +5,6 @@ extends SceneTree
 ## archers behind them, workers at the back, centred on the clicked point.
 
 const UNIT_SCENE := preload("res://scenes/units/unit.tscn")
-const ARCHER_SCENE := preload("res://scenes/units/archer.tscn")
 const WORKER_SCENE := preload("res://scenes/units/worker.tscn")
 const POINT := Vector2(600, 0)
 
@@ -20,10 +19,13 @@ func _initialize() -> void:
 	var archers: Array[Unit] = []
 	var workers: Array[Unit] = []
 	for i in 3:
-		soldiers.append(_spawn(UNIT_SCENE, Vector2(0, i * 30)))
+		soldiers.append(_spawn(UNIT_SCENE.instantiate(), Vector2(0, i * 30)))
 	for i in 2:
-		archers.append(_spawn(ARCHER_SCENE, Vector2(30, i * 30)))  # ahead of the soldiers
-	workers.append(_spawn(WORKER_SCENE, Vector2(60, 0)))
+		# Troops with a bow, standing ahead of the swordsmen.
+		var archer: Unit = UNIT_SCENE.instantiate()
+		archer.equip(Equipment.Weapon.BOW, Equipment.Armor.LEATHER, Equipment.Shield.NONE)
+		archers.append(_spawn(archer, Vector2(30, i * 30)))
+	workers.append(_spawn(WORKER_SCENE.instantiate(), Vector2(60, 0)))
 
 	var group: Array[Unit] = []
 	group.append_array(workers)
@@ -59,8 +61,7 @@ func _initialize() -> void:
 	quit(0 if _failures.is_empty() else 1)
 
 
-func _spawn(scene: PackedScene, pos: Vector2) -> Unit:
-	var unit: Unit = scene.instantiate()
+func _spawn(unit: Unit, pos: Vector2) -> Unit:
 	unit.owner_peer = 1
 	unit.position = pos
 	_world.add_child(unit, true)
