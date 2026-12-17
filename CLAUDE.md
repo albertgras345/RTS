@@ -18,6 +18,7 @@ scripts/           .gd files, mirroring scenes/
   units/           unit behaviour
   ui/              menus and HUD
 assets/            sprites/, audio/, maps/, fonts/ (binary files go through Git LFS)
+tests/             headless test scripts (see Testing)
 docs/              design notes and decisions
 ```
 
@@ -60,3 +61,4 @@ Fill this in once you've split the work. Touching the other person's area is fin
 1. Open the project in Godot 4.8 and run it (F5) to confirm it starts.
 2. Multiplayer: **Debug > Customize Run Instances**, enable 2 instances; set the first one's arguments to `-- --host` and the second's to `-- --join` (or use the lobby buttons). Check both windows.
 3. Headless check, for Claude without a GPU: `godot --headless --path . --import` must finish with no `SCRIPT ERROR`.
+4. Tests live in `tests/`, one `SceneTree` script per system. Run each with `godot --headless --path . -s tests/<file>.gd`; it exits with code 1 on failure. Add a test when you add gameplay rules.
