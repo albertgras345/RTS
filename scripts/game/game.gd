@@ -204,6 +204,21 @@ func _receive_stock(stock: PackedInt32Array) -> void:
 	stock_changed.emit(stock)
 
 
+## Local: whether this player is placing a building (Esc cancels that).
+func is_placing() -> bool:
+	return _placing != -1
+
+
+## Runs on the server. The sender gives up: all their units and buildings
+## are removed (they then leave the match).
+@rpc("any_peer", "call_local", "reliable")
+func request_surrender() -> void:
+	if not multiplayer.is_server():
+		return
+	var sender := multiplayer.get_remote_sender_id()
+	_remove_player(sender if sender != 0 else 1)
+
+
 func _remove_player(peer_id: int) -> void:
 	_teams.erase(peer_id)
 	_stock.erase(peer_id)

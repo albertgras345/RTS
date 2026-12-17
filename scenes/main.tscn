@@ -1,4 +1,4 @@
-[gd_scene load_steps=9 format=3]
+[gd_scene load_steps=11 format=3]
 
 [ext_resource type="Script" path="res://scripts/main.gd" id="1_main"]
 [ext_resource type="Script" path="res://scripts/game/game.gd" id="2_game"]
@@ -8,6 +8,8 @@
 [ext_resource type="Script" path="res://scripts/ui/lobby.gd" id="6_lobby"]
 [ext_resource type="PackedScene" path="res://scenes/ui/hud.tscn" id="7_hud"]
 [ext_resource type="Script" path="res://scripts/game/nav_grid.gd" id="8_nav"]
+[ext_resource type="Script" path="res://scripts/ui/main_menu.gd" id="9_menu"]
+[ext_resource type="Script" path="res://scripts/ui/pause_menu.gd" id="10_pause"]
 
 [node name="Main" type="Node"]
 script = ExtResource("1_main")
@@ -56,6 +58,7 @@ script = ExtResource("5_camera")
 [node name="HUD" parent="." instance=ExtResource("7_hud")]
 
 [node name="Lobby" type="CanvasLayer" parent="."]
+visible = false
 script = ExtResource("6_lobby")
 
 [node name="Center" type="CenterContainer" parent="Lobby"]
@@ -119,3 +122,9 @@ layout_mode = 2
 text = "Host a game, or type the host's IP and join."
 horizontal_alignment = 1
 autowrap_mode = 3
+
+[node name="PauseMenu" type="CanvasLayer" parent="."]
+script = ExtResource("10_pause")
+
+[node name="MainMenu" type="CanvasLayer" parent="."]
+script = ExtResource("9_menu")
