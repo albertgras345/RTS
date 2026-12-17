@@ -1,8 +1,8 @@
 extends Node2D
 ## Placeholder ground: a grid. Replace with a TileMapLayer once tiles exist.
 
-const MAP_SIZE := Vector2(1280, 720)
-const CELL := 32.0
+const CELL := NavGrid.CELL
+const MAP_SIZE := Vector2(NavGrid.SIZE) * NavGrid.CELL
 
 
 func _draw() -> void:

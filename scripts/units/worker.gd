@@ -1,7 +1,7 @@
 class_name Worker
 extends Unit
-## Gathers from a ResourceNode, carries up to CAPACITY, walks it to the
-## nearest own Stockpile and goes back for more. Weak in a fight and never
+## Gathers from a ResourceNode, carries up to CAPACITY, walks it into the
+## nearest own Camp and goes back for more. Weak in a fight and never
 ## starts one. All of the job logic runs on the server.
 
 signal deposited(peer_id: int, type: ResourceNode.Type, amount: int)
@@ -15,7 +15,7 @@ const GATHER_REACH := 10.0
 ## When a resource runs out, look for another of the same type this close.
 const SEARCH_RADIUS := 400.0
 
-enum Job { NONE, TO_RESOURCE, GATHERING, TO_STOCKPILE }
+enum Job { NONE, TO_RESOURCE, GATHERING, TO_CAMP }
 
 ## Replicated so every peer can draw what the worker carries.
 @export var carried_type: ResourceNode.Type = ResourceNode.Type.WOOD:
@@ -71,23 +71,23 @@ func command_gather(resource: ResourceNode) -> void:
 	if carried_amount > 0 and carried_type != resource.type:
 		carried_amount = 0  # Drops the other load, like most RTS games.
 	_set_resource(resource)
-	_job = Job.TO_RESOURCE if carried_amount < CAPACITY else Job.TO_STOCKPILE
+	_job = Job.TO_RESOURCE if carried_amount < CAPACITY else Job.TO_CAMP
 
 
-## Server only: take the current load to the stockpile now.
+## Server only: take the current load to the camp now.
 func command_return_cargo() -> void:
 	if carried_amount == 0:
 		return
 	command_move(position)
 	_moving = false
-	_job = Job.TO_STOCKPILE
+	_job = Job.TO_CAMP
 
 
 func _server_tick(delta: float) -> bool:
 	match _job:
 		Job.TO_RESOURCE:
 			if not _resource_ok() and not _find_new_resource():
-				_job = Job.TO_STOCKPILE if carried_amount > 0 else Job.NONE
+				_job = Job.TO_CAMP if carried_amount > 0 else Job.NONE
 				return true
 			if _walk_to(_resource.position, _resource.radius() + radius() + GATHER_REACH, delta):
 				_job = Job.GATHERING
@@ -102,29 +102,22 @@ func _server_tick(delta: float) -> bool:
 				carried_type = _resource.type
 				carried_amount += _resource.take(1)
 				if carried_amount >= CAPACITY or _resource.is_depleted():
-					_job = Job.TO_STOCKPILE
-		Job.TO_STOCKPILE:
-			var stockpile := _nearest_stockpile()
-			if stockpile == null:
+					_job = Job.TO_CAMP
+		Job.TO_CAMP:
+			var camp := _nearest_camp()
+			if camp == null:
 				_job = Job.NONE
 				return true
-			if stockpile.is_in_reach(position):
+			if camp.interior_rect().has_point(position):
+				camp.store(carried_type, carried_amount)
 				deposited.emit(owner_peer, carried_type, carried_amount)
 				carried_amount = 0
 				_job = Job.TO_RESOURCE
 			else:
-				_walk_to(stockpile.position, 0.0, delta)
+				_walk_to(camp.centre(), 0.0, delta)
 		_:
 			return false
 	return true
-
-
-## Moves towards `point`; returns true once within `stop_distance`.
-func _walk_to(point: Vector2, stop_distance: float, delta: float) -> bool:
-	if position.distance_to(point) <= stop_distance:
-		return true
-	position = position.move_toward(point, SPEED * delta)
-	return position.distance_to(point) <= stop_distance
 
 
 func _set_resource(resource: ResourceNode) -> void:
@@ -152,15 +145,15 @@ func _find_new_resource() -> bool:
 	return best != null
 
 
-func _nearest_stockpile() -> Stockpile:
-	var best: Stockpile = null
+func _nearest_camp() -> Camp:
+	var best: Camp = null
 	var best_dist := INF
-	for stockpile: Stockpile in get_tree().get_nodes_in_group("stockpiles"):
-		if stockpile.owner_peer != owner_peer:
+	for camp: Camp in get_tree().get_nodes_in_group("camps"):
+		if camp.owner_peer != owner_peer or camp.is_queued_for_deletion():
 			continue
-		var dist := position.distance_to(stockpile.position)
+		var dist := position.distance_to(camp.centre())
 		if dist < best_dist:
-			best = stockpile
+			best = camp
 			best_dist = dist
 	return best
 

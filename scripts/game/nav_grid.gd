@@ -1,0 +1,95 @@
+class_name NavGrid
+extends Node
+## Grid pathfinding for units. The map is split into CELL-sized squares.
+## Wall blocks are solid for everyone; a door is solid for everyone except
+## its owner. Broken blocks are open. Each player gets their own
+## AStarGrid2D because doors make passability depend on who is walking.
+
+const CELL := 24.0
+const SIZE := Vector2i(54, 30)  # 1296 x 720 px
+
+enum Block { OPEN, WALL, DOOR }
+
+## cell -> [Block, owner_peer]
+var _blocks: Dictionary[Vector2i, Array] = {}
+## owner_peer -> AStarGrid2D
+var _grids: Dictionary[int, AStarGrid2D] = {}
+
+
+func _enter_tree() -> void:
+	add_to_group("nav_grid")
+
+
+static func cell_of(point: Vector2) -> Vector2i:
+	return Vector2i(floori(point.x / CELL), floori(point.y / CELL))
+
+
+static func centre_of(cell: Vector2i) -> Vector2:
+	return (Vector2(cell) + Vector2(0.5, 0.5)) * CELL
+
+
+func set_block(cell: Vector2i, kind: Block, owner_peer: int) -> void:
+	if kind == Block.OPEN:
+		_blocks.erase(cell)
+	else:
+		_blocks[cell] = [kind, owner_peer]
+	for peer: int in _grids:
+		_apply(_grids[peer], peer, cell)
+
+
+func is_walkable(cell: Vector2i, peer: int) -> bool:
+	if not Rect2i(Vector2i.ZERO, SIZE).has_point(cell):
+		return false
+	return not _is_solid_for(cell, peer)
+
+
+## World-space waypoints from `from` towards `to` for `peer`'s units. If `to`
+## can't be reached (inside an enemy building, on a wall...) the path stops
+## at the closest reachable cell. The last point is `to` itself when its cell
+## is reachable, so units still stop exactly where you clicked.
+func find_path(peer: int, from: Vector2, to: Vector2) -> PackedVector2Array:
+	var grid := _grid_for(peer)
+	var start := _clamp(cell_of(from))
+	var goal := _clamp(cell_of(to))
+	var cells := grid.get_id_path(start, goal, true)
+	var points := PackedVector2Array()
+	for i in cells.size():
+		if i == 0:
+			continue  # Already in the start cell.
+		points.append(centre_of(cells[i]))
+	if cells.is_empty() or cells[-1] == goal:
+		if points.is_empty():
+			points.append(to)
+		else:
+			points[-1] = to
+	return points
+
+
+func _grid_for(peer: int) -> AStarGrid2D:
+	if _grids.has(peer):
+		return _grids[peer]
+	var grid := AStarGrid2D.new()
+	grid.region = Rect2i(Vector2i.ZERO, SIZE)
+	grid.cell_size = Vector2(CELL, CELL)
+	grid.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_ONLY_IF_NO_OBSTACLES
+	grid.update()
+	for cell: Vector2i in _blocks:
+		_apply(grid, peer, cell)
+	_grids[peer] = grid
+	return grid
+
+
+func _apply(grid: AStarGrid2D, peer: int, cell: Vector2i) -> void:
+	if grid.is_in_boundsv(cell):
+		grid.set_point_solid(cell, _is_solid_for(cell, peer))
+
+
+func _is_solid_for(cell: Vector2i, peer: int) -> bool:
+	if not _blocks.has(cell):
+		return false
+	var entry: Array = _blocks[cell]
+	return entry[0] == Block.WALL or (entry[0] == Block.DOOR and entry[1] != peer)
+
+
+func _clamp(cell: Vector2i) -> Vector2i:
+	return cell.clamp(Vector2i.ZERO, SIZE - Vector2i.ONE)

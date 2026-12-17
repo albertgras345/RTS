@@ -10,7 +10,8 @@ signal stock_changed(stock: PackedInt32Array)
 const UNIT_SCENE := preload("res://scenes/units/unit.tscn")
 const WORKER_SCENE := preload("res://scenes/units/worker.tscn")
 const RESOURCE_SCENE := preload("res://scenes/economy/resource_node.tscn")
-const STOCKPILE_SCENE := preload("res://scenes/buildings/stockpile.tscn")
+const CAMP_SCENE := preload("res://scenes/buildings/camp.tscn")
+const CAMP_SIZE := Vector2i(6, 5)
 const SOLDIERS_PER_PLAYER := 3
 const WORKERS_PER_PLAYER := 4
 ## Resource layout around each base: [type, offset from the base].
@@ -56,11 +57,14 @@ func _add_player(peer_id: int) -> void:
 	_stock[peer_id] = empty
 	var base := SPAWN_POINTS[team % SPAWN_POINTS.size()]
 
-	var stockpile: Stockpile = STOCKPILE_SCENE.instantiate()
-	stockpile.owner_peer = peer_id
-	stockpile.team = team
-	stockpile.position = base
-	buildings.add_child(stockpile, true)
+	# Camp centred on the base, snapped to the grid. Door faces down.
+	var origin := NavGrid.cell_of(base) - Vector2i(CAMP_SIZE.x / 2, CAMP_SIZE.y / 2)
+	var camp: Camp = CAMP_SCENE.instantiate()
+	camp.owner_peer = peer_id
+	camp.team = team
+	camp.size_cells = CAMP_SIZE
+	camp.position = Vector2(origin) * NavGrid.CELL
+	buildings.add_child(camp, true)
 
 	for entry: Array in BASE_RESOURCES:
 		var node: ResourceNode = RESOURCE_SCENE.instantiate()
@@ -68,10 +72,13 @@ func _add_player(peer_id: int) -> void:
 		node.position = base + entry[1]
 		resources.add_child(node, true)
 
+	# Soldiers wait outside the door, workers start inside the camp.
 	for i in SOLDIERS_PER_PLAYER:
-		_spawn_unit(UNIT_SCENE, peer_id, team, base + Vector2(50 + i * 28, 50))
+		var cell := origin + Vector2i(CAMP_SIZE.x / 2 - 1 + i, CAMP_SIZE.y + 1)
+		_spawn_unit(UNIT_SCENE, peer_id, team, NavGrid.centre_of(cell))
 	for i in WORKERS_PER_PLAYER:
-		var worker: Worker = _spawn_unit(WORKER_SCENE, peer_id, team, base + Vector2(-40 + i * 24, 45))
+		var cell := origin + Vector2i(1 + i % (CAMP_SIZE.x - 2), 1 + i / (CAMP_SIZE.x - 2))
+		var worker: Worker = _spawn_unit(WORKER_SCENE, peer_id, team, NavGrid.centre_of(cell))
 		worker.deposited.connect(_on_deposited)
 	_send_stock(peer_id)
 
@@ -110,9 +117,9 @@ func _remove_player(peer_id: int) -> void:
 	for unit: Unit in units.get_children():
 		if unit.owner_peer == peer_id:
 			unit.queue_free()
-	for stockpile: Stockpile in buildings.get_children():
-		if stockpile.owner_peer == peer_id:
-			stockpile.queue_free()
+	for building: Building in buildings.get_children():
+		if building.owner_peer == peer_id:
+			building.queue_free()
 
 
 func _free_team() -> int:
@@ -158,20 +165,26 @@ func _select(from: Vector2, to: Vector2, add: bool) -> void:
 			unit.selected = false
 
 
-## Right click: attack the enemy under the cursor, gather the resource
-## under it, drop cargo at our stockpile, or just move there.
+## Right click: attack the enemy unit or enemy wall/door under the cursor,
+## gather the resource under it, bring cargo into our camp, or just move.
 func _order(point: Vector2) -> void:
 	var names := _selected_names()
 	if names.is_empty():
 		return
 	var enemy := _enemy_at(point)
-	var resource := _resource_at(point)
-	var stockpile := _own_stockpile_at(point)
 	if enemy:
 		request_attack.rpc_id(1, names, enemy.name)
-	elif resource:
+		return
+	var building := _building_at(point)
+	if building and building.owner_peer != multiplayer.get_unique_id():
+		var block := building.block_at(point)
+		if building.is_block_standing(block):
+			request_attack_block.rpc_id(1, names, building.name, block)
+			return
+	var resource := _resource_at(point)
+	if resource:
 		request_gather.rpc_id(1, names, resource.name)
-	elif stockpile:
+	elif building is Camp and building.owner_peer == multiplayer.get_unique_id():
 		request_return_cargo.rpc_id(1, names)
 	else:
 		request_move.rpc_id(1, names, point)
@@ -192,11 +205,11 @@ func _resource_at(point: Vector2) -> ResourceNode:
 	return null
 
 
-func _own_stockpile_at(point: Vector2) -> Stockpile:
-	for stockpile: Stockpile in buildings.get_children():
-		if stockpile.owner_peer == multiplayer.get_unique_id() \
-				and Rect2(stockpile.position - Stockpile.SIZE / 2.0, Stockpile.SIZE).has_point(point):
-			return stockpile
+func _building_at(point: Vector2) -> Building:
+	for building: Building in buildings.get_children():
+		var rect := Rect2(building.position, Vector2(building.size_cells) * NavGrid.CELL)
+		if rect.has_point(point):
+			return building
 	return null
 
 
@@ -262,7 +275,21 @@ func request_gather(unit_names: PackedStringArray, resource_name: String) -> voi
 			unit.command_move(node.position)
 
 
-## Runs on the server. Selected workers drop their load at the stockpile.
+## Runs on the server. Only the sender's units, only against an enemy
+## building's standing block.
+@rpc("any_peer", "call_local", "reliable")
+func request_attack_block(unit_names: PackedStringArray, building_name: String, index: int) -> void:
+	if not multiplayer.is_server():
+		return
+	var building := buildings.get_node_or_null(NodePath(building_name)) as Building
+	if building == null or not building.is_block_standing(index):
+		return
+	for unit in _owned_units(unit_names):
+		if unit.owner_peer != building.owner_peer:
+			unit.command_attack_block(building, index)
+
+
+## Runs on the server. Selected workers carry their load into the camp.
 @rpc("any_peer", "call_local", "reliable")
 func request_return_cargo(unit_names: PackedStringArray) -> void:
 	if not multiplayer.is_server():

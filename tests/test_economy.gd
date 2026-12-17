@@ -1,11 +1,12 @@
 extends SceneTree
 ## Headless economy test, no network (offline peer = server).
 ## Run: godot --headless --path . -s tests/test_economy.gd
-## A worker harvests a tree and walks the wood to its stockpile, twice.
+## A worker harvests a tree and walks the wood into its camp (through the
+## door), twice. The enemy camp next to the tree must be ignored.
 
 const WORKER_SCENE := preload("res://scenes/units/worker.tscn")
 const RESOURCE_SCENE := preload("res://scenes/economy/resource_node.tscn")
-const STOCKPILE_SCENE := preload("res://scenes/buildings/stockpile.tscn")
+const CAMP_SCENE := preload("res://scenes/buildings/camp.tscn")
 const MAX_FRAMES := 6000
 
 var _frames := 0
@@ -13,36 +14,44 @@ var _deposited := 0
 var _deposits := 0
 var _wrong_owner := false
 var _tree: ResourceNode
-var _enemy_pile: Stockpile
+var _enemy_camp: Camp
+var _camp: Camp
 
 
 func _initialize() -> void:
 	var world := Node2D.new()
 	root.add_child(world)
 
-	var pile: Stockpile = STOCKPILE_SCENE.instantiate()
-	pile.owner_peer = 1
-	pile.position = Vector2(0, 0)
-	world.add_child(pile, true)
+	var nav := NavGrid.new()
+	world.add_child(nav)
+
+	_camp = _make_camp(1, Vector2i(2, 2))
+	world.add_child(_camp, true)
 
 	# Closer to the tree, but not ours: must be ignored.
-	_enemy_pile = STOCKPILE_SCENE.instantiate()
-	_enemy_pile.owner_peer = 2
-	_enemy_pile.position = Vector2(150, 60)
-	world.add_child(_enemy_pile, true)
+	_enemy_camp = _make_camp(2, Vector2i(10, 6))
+	world.add_child(_enemy_camp, true)
 
 	_tree = RESOURCE_SCENE.instantiate()
 	_tree.type = ResourceNode.Type.WOOD
-	_tree.position = Vector2(200, 0)
+	_tree.position = NavGrid.centre_of(Vector2i(14, 3))
 	world.add_child(_tree, true)
 
 	var worker: Worker = WORKER_SCENE.instantiate()
 	worker.owner_peer = 1
 	worker.hp = worker.max_hp()
-	worker.position = Vector2(40, 40)
+	worker.position = NavGrid.centre_of(Vector2i(4, 4))  # inside our camp
 	world.add_child(worker, true)
 	worker.deposited.connect(_on_deposited)
 	worker.command_gather(_tree)
+
+
+func _make_camp(peer: int, origin: Vector2i) -> Camp:
+	var camp: Camp = CAMP_SCENE.instantiate()
+	camp.owner_peer = peer
+	camp.size_cells = Vector2i(6, 5)
+	camp.position = Vector2(origin) * NavGrid.CELL
+	return camp
 
 
 func _on_deposited(peer_id: int, type: ResourceNode.Type, amount: int) -> void:
@@ -63,6 +72,10 @@ func _process(_delta: float) -> bool:
 		failures.append("expected %d wood, got %d" % [Worker.CAPACITY * 2, _deposited])
 	if _wrong_owner:
 		failures.append("deposit went to the wrong player or type")
+	if _camp.stored[ResourceNode.Type.WOOD] != _deposited:
+		failures.append("camp should hold %d wood, holds %d" % [_deposited, _camp.stored[ResourceNode.Type.WOOD]])
+	if _enemy_camp.total() != 0:
+		failures.append("enemy camp received resources")
 	if is_instance_valid(_tree) and _tree.amount > ResourceNode.START_AMOUNT[0] - Worker.CAPACITY * 2:
 		failures.append("tree was not depleted by what was carried")
 	if failures.is_empty():
