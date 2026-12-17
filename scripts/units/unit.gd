@@ -107,7 +107,7 @@ func _physics_process(delta: float) -> void:
 
 	if not is_instance_valid(_attack_target) or _attack_target.is_queued_for_deletion():
 		_attack_target = null
-	if not is_instance_valid(_attack_building) or not _attack_building.is_block_standing(_attack_block):
+	if not is_instance_valid(_attack_building) or not _attack_building.can_be_hit(_attack_block):
 		_attack_building = null
 		_attack_block = -1
 	if _server_tick(delta):

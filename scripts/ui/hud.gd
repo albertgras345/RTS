@@ -7,7 +7,7 @@ signal build_requested(type_id: int)
 
 ## Hotkeys for the build buttons, in BuildingTypes.LIST order (WASD moves
 ## the camera, so the bottom row is used).
-const HOTKEYS: Array[Key] = [KEY_Z, KEY_X, KEY_C, KEY_V, KEY_B, KEY_N, KEY_M]
+const HOTKEYS: Array[Key] = [KEY_Z, KEY_X, KEY_C, KEY_V, KEY_B, KEY_N, KEY_M, KEY_COMMA]
 const PANEL_COLOUR := Color("2b2118e6")
 const PANEL_BORDER := Color("6b5232")
 const BUTTON_COLOUR := Color("4a3a28")
@@ -35,11 +35,21 @@ func set_build_menu_visible(show_menu: bool) -> void:
 	build_menu.visible = show_menu
 
 
+var _pop_text := ""
+var _stock_text := "Storage:   Wood 0   Stone 0   Food 0   Metal 0"
+
+
+func show_pop(pop: int, cap: int) -> void:
+	_pop_text = "Pop %d/%d" % [pop, cap]
+	stock_label.text = _stock_text + "      " + _pop_text
+
+
 func show_stock(stock: PackedInt32Array) -> void:
 	var parts: PackedStringArray = []
 	for type in ResourceNode.TYPE_NAMES.size():
 		parts.append("%s %d" % [ResourceNode.TYPE_NAMES[type], stock[type] if type < stock.size() else 0])
-	stock_label.text = "Storage:   " + "   ".join(parts)
+	_stock_text = "Storage:   " + "   ".join(parts)
+	stock_label.text = _stock_text + ("      " + _pop_text if _pop_text else "")
 
 
 func _unhandled_key_input(event: InputEvent) -> void:

@@ -27,6 +27,12 @@ script = ExtResource("3_ground")
 _spawnable_scenes = PackedStringArray("res://scenes/economy/resource_node.tscn")
 spawn_path = NodePath("../Resources")
 
+[node name="Piles" type="Node2D" parent="Game"]
+
+[node name="PileSpawner" type="MultiplayerSpawner" parent="Game"]
+_spawnable_scenes = PackedStringArray("res://scenes/economy/goods_pile.tscn")
+spawn_path = NodePath("../Piles")
+
 [node name="Buildings" type="Node2D" parent="Game"]
 
 [node name="BuildingSpawner" type="MultiplayerSpawner" parent="Game"]
