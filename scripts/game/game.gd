@@ -384,6 +384,33 @@ func _on_storage_completed(storage: Storage) -> void:
 	cart.home = storage
 
 
+## Server only: a house (or other producer) was finished; fill its slots.
+func _on_producer_completed(producer: Producer) -> void:
+	for i in producer.slots:
+		_fill_slot(producer, producer.first_delay)
+
+
+## Server only: after `delay`, spawn one unit in the producer; when that
+## unit dies, the slot is filled again after the producer's respawn delay.
+func _fill_slot(producer: Producer, delay: float) -> void:
+	if not is_inside_tree():
+		return
+	await get_tree().create_timer(delay).timeout
+	if not is_instance_valid(producer) or not _teams.has(producer.owner_peer):
+		return
+	var spot := producer.centre() + Vector2(randf_range(-6.0, 6.0), randf_range(-6.0, 6.0))
+	var unit := _spawn_unit(producer.unit_scene, producer.owner_peer, producer.team, spot)
+	unit.set_meta("home", producer)
+	unit.tree_exiting.connect(_on_produced_unit_exiting.bind(unit, producer))
+
+
+## Units leave the tree when they die (hp <= 0) and also when their player
+## leaves; only a death frees the slot for a new one.
+func _on_produced_unit_exiting(unit: Unit, producer: Producer) -> void:
+	if unit.hp <= 0 and is_instance_valid(producer) and not producer.is_queued_for_deletion():
+		_fill_slot(producer, producer.respawn_delay)
+
+
 ## Runs on the server. Right click on a building: each unit does what fits
 ## it and where the click landed.
 ##  - Enemy building: soldiers and workers hit the block clicked (or walk in
@@ -441,6 +468,8 @@ func request_place(type_id: int, origin: Vector2i, unit_names: PackedStringArray
 	if building is Storage:
 		(building as Storage).received.connect(add_stock)
 		building.completed.connect(_on_storage_completed.bind(building))
+	elif building is Producer:
+		building.completed.connect(_on_producer_completed.bind(building))
 	buildings.add_child(building, true)
 	for unit in _owned_units(unit_names):
 		if unit is Worker:

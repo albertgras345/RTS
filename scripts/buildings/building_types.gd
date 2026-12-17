@@ -1,10 +1,12 @@
 class_name BuildingTypes
 ## What can be built: name, scene, size in cells, and (camps) the resource
-## it takes. Everything is free for now. The index is the id sent over the
+## it takes; producers also say what they make (see Producer). Everything is free for now. The index is the id sent over the
 ## network, so only append to this list.
 
 const CAMP_SCENE := preload("res://scenes/buildings/camp.tscn")
 const STORAGE_SCENE := preload("res://scenes/buildings/storage.tscn")
+const HOUSE_SCENE := preload("res://scenes/buildings/house.tscn")
+const WORKER_SCENE := preload("res://scenes/units/worker.tscn")
 const CAMP_SIZE := Vector2i(4, 4)
 const STORAGE_SIZE := Vector2i(6, 6)
 
@@ -14,6 +16,10 @@ const LIST := [
 	{"name": "Mine", "scene": CAMP_SCENE, "size": CAMP_SIZE, "accepts": ResourceNode.Type.METAL},
 	{"name": "Food gatherer", "scene": CAMP_SCENE, "size": CAMP_SIZE, "accepts": ResourceNode.Type.FOOD},
 	{"name": "Storage", "scene": STORAGE_SCENE, "size": STORAGE_SIZE, "accepts": -1},
+	# 2 villagers 4 s after it is finished; a dead one comes back after 15 s.
+	{"name": "House", "scene": HOUSE_SCENE, "size": Vector2i(4, 4), "accepts": -1,
+		"icon_colour": House.ROOF_COLOUR, "unit_scene": WORKER_SCENE,
+		"slots": 2, "first_delay": 4.0, "respawn_delay": 15.0},
 ]
 
 
@@ -32,4 +38,6 @@ static func instantiate(id: int, origin: Vector2i, peer_id: int, team: int) -> B
 	building.start_complete = false
 	if building is Camp:
 		(building as Camp).accepts = entry["accepts"]
+	if building is Producer:
+		(building as Producer).setup(entry)
 	return building
