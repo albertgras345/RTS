@@ -1,0 +1,122 @@
+extends Node2D
+## The match: spawns units on the server, handles selection and move orders.
+##
+## Networking model (server-authoritative):
+##   client input -> rpc request_move() to the server -> server validates and
+##   moves its units -> MultiplayerSynchronizer sends positions to everyone.
+
+const UNIT_SCENE := preload("res://scenes/units/unit.tscn")
+const UNITS_PER_PLAYER := 5
+const SPAWN_POINTS: Array[Vector2] = [
+	Vector2(200, 200), Vector2(1080, 520), Vector2(1080, 200), Vector2(200, 520),
+	Vector2(640, 120), Vector2(640, 600), Vector2(120, 360), Vector2(1160, 360),
+]
+const CLICK_RADIUS := 16.0
+const DRAG_THRESHOLD := 6.0
+
+@onready var units: Node2D = $Units
+@onready var overlay: SelectionOverlay = $SelectionOverlay
+
+## Server only: peer id -> team slot.
+var _teams: Dictionary[int, int] = {}
+var _drag_start := Vector2.ZERO
+var _dragging := false
+
+
+## Called by main.gd on the host once the server is up.
+func start_server() -> void:
+	Network.player_joined.connect(_add_player)
+	Network.player_left.connect(_remove_player)
+	_add_player(1)
+
+
+func _add_player(peer_id: int) -> void:
+	var team := _free_team()
+	_teams[peer_id] = team
+	var base := SPAWN_POINTS[team % SPAWN_POINTS.size()]
+	for i in UNITS_PER_PLAYER:
+		var unit: Unit = UNIT_SCENE.instantiate()
+		unit.owner_peer = peer_id
+		unit.team = team
+		unit.position = base + Vector2((i % 3) * 32, (i / 3) * 32)
+		units.add_child(unit, true)
+
+
+func _remove_player(peer_id: int) -> void:
+	_teams.erase(peer_id)
+	for unit: Unit in units.get_children():
+		if unit.owner_peer == peer_id:
+			unit.queue_free()
+
+
+func _free_team() -> int:
+	var used := _teams.values()
+	for slot in SPAWN_POINTS.size():
+		if slot not in used:
+			return slot
+	return _teams.size()
+
+
+# --- Input (runs on every peer, for that peer's own units) ---
+
+func _unhandled_input(event: InputEvent) -> void:
+	if not Network.is_online():
+		return
+	if event is InputEventMouseButton:
+		var mb := event as InputEventMouseButton
+		if mb.button_index == MOUSE_BUTTON_LEFT:
+			if mb.pressed:
+				_drag_start = get_global_mouse_position()
+				_dragging = true
+			elif _dragging:
+				_dragging = false
+				overlay.clear()
+				_select(_drag_start, get_global_mouse_position(), mb.shift_pressed)
+		elif mb.button_index == MOUSE_BUTTON_RIGHT and mb.pressed:
+			_order_move(get_global_mouse_position())
+	elif event is InputEventMouseMotion and _dragging:
+		overlay.show_rect(_drag_start, get_global_mouse_position())
+
+
+func _select(from: Vector2, to: Vector2, add: bool) -> void:
+	var rect := Rect2(from, Vector2.ZERO).expand(to)
+	var is_click := rect.size.length() < DRAG_THRESHOLD
+	for unit: Unit in units.get_children():
+		if not unit.is_mine():
+			continue
+		var hit := unit.position.distance_to(to) <= CLICK_RADIUS if is_click \
+				else rect.has_point(unit.position)
+		if hit:
+			unit.selected = true
+		elif not add:
+			unit.selected = false
+
+
+func _order_move(point: Vector2) -> void:
+	var names: PackedStringArray = []
+	for unit: Unit in units.get_children():
+		if unit.selected and unit.is_mine():
+			names.append(unit.name)
+	if not names.is_empty():
+		request_move.rpc_id(1, names, point)
+
+
+## Runs on the server. Never trust the client: only move units it owns.
+@rpc("any_peer", "call_local", "reliable")
+func request_move(unit_names: PackedStringArray, point: Vector2) -> void:
+	if not multiplayer.is_server():
+		return
+	var sender := multiplayer.get_remote_sender_id()
+	if sender == 0:
+		sender = 1
+	var ordered: Array[Unit] = []
+	for unit_name in unit_names:
+		var unit := units.get_node_or_null(NodePath(unit_name)) as Unit
+		if unit and unit.owner_peer == sender:
+			ordered.append(unit)
+	# Simple grid formation around the clicked point.
+	var columns := ceili(sqrt(ordered.size()))
+	for i in ordered.size():
+		var offset := Vector2(i % columns, i / columns) * 30.0
+		offset -= Vector2(columns - 1, (ordered.size() - 1) / columns) * 15.0
+		ordered[i].command_move(point + offset)

@@ -1,0 +1,91 @@
+[gd_scene load_steps=7 format=3]
+
+[ext_resource type="Script" path="res://scripts/main.gd" id="1_main"]
+[ext_resource type="Script" path="res://scripts/game/game.gd" id="2_game"]
+[ext_resource type="Script" path="res://scripts/game/ground.gd" id="3_ground"]
+[ext_resource type="Script" path="res://scripts/game/selection_overlay.gd" id="4_overlay"]
+[ext_resource type="Script" path="res://scripts/game/rts_camera.gd" id="5_camera"]
+[ext_resource type="Script" path="res://scripts/ui/lobby.gd" id="6_lobby"]
+
+[node name="Main" type="Node"]
+script = ExtResource("1_main")
+
+[node name="Game" type="Node2D" parent="."]
+script = ExtResource("2_game")
+
+[node name="Ground" type="Node2D" parent="Game"]
+script = ExtResource("3_ground")
+
+[node name="Units" type="Node2D" parent="Game"]
+
+[node name="UnitSpawner" type="MultiplayerSpawner" parent="Game"]
+_spawnable_scenes = PackedStringArray("res://scenes/units/unit.tscn")
+spawn_path = NodePath("../Units")
+
+[node name="SelectionOverlay" type="Node2D" parent="Game"]
+z_index = 10
+script = ExtResource("4_overlay")
+
+[node name="Camera" type="Camera2D" parent="Game"]
+position = Vector2(640, 360)
+script = ExtResource("5_camera")
+
+[node name="Lobby" type="CanvasLayer" parent="."]
+script = ExtResource("6_lobby")
+
+[node name="Center" type="CenterContainer" parent="Lobby"]
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="Panel" type="PanelContainer" parent="Lobby/Center"]
+custom_minimum_size = Vector2(360, 0)
+layout_mode = 2
+
+[node name="Margin" type="MarginContainer" parent="Lobby/Center/Panel"]
+layout_mode = 2
+theme_override_constants/margin_left = 20
+theme_override_constants/margin_top = 20
+theme_override_constants/margin_right = 20
+theme_override_constants/margin_bottom = 20
+
+[node name="VBox" type="VBoxContainer" parent="Lobby/Center/Panel/Margin"]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="Title" type="Label" parent="Lobby/Center/Panel/Margin/VBox"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 28
+text = "RTS Game"
+horizontal_alignment = 1
+
+[node name="Address" type="LineEdit" parent="Lobby/Center/Panel/Margin/VBox"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "127.0.0.1"
+placeholder_text = "Host IP"
+
+[node name="Buttons" type="HBoxContainer" parent="Lobby/Center/Panel/Margin/VBox"]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="HostButton" type="Button" parent="Lobby/Center/Panel/Margin/VBox/Buttons"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Host"
+
+[node name="JoinButton" type="Button" parent="Lobby/Center/Panel/Margin/VBox/Buttons"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Join"
+
+[node name="Status" type="Label" parent="Lobby/Center/Panel/Margin/VBox"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "Host a game, or type the host's IP and join."
+horizontal_alignment = 1
+autowrap_mode = 3

@@ -1,0 +1,22 @@
+# Godot cache and imports (regenerated on each PC)
+.godot/
+.import/
+*.tmp
+
+# Builds and exports
+build/
+export/
+*.exe
+*.pck
+*.apk
+*.zip
+
+# Per-user editor and OS files
+.vscode/settings.json
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Never commit secrets
+.env
+*.key

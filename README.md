@@ -1,0 +1,37 @@
+# RTS Game
+
+Top-down 2D multiplayer RTS made with Godot 4.8.
+
+The current build is a networked prototype: host or join a game, each player gets 5 units, drag a box (or click) to select your units and right-click to move them. The host's server decides everything, and the clients see the positions it sends.
+
+## Setup (each PC, Windows)
+
+1. **Godot 4.8 stable, standard build** (not .NET) from https://godotengine.org/download/windows/. Both players must use exactly the same version.
+2. **Git for Windows** from https://git-scm.com/download/win (includes Git LFS). Then, once, in a terminal:
+   ```
+   git lfs install
+   git config --global core.autocrlf false
+   ```
+3. **VS Code** with the **godot-tools** extension. In Godot: *Editor > Editor Settings > Text Editor > External*, turn on *Use External Editor* and set the path to `Code.exe`.
+4. Clone the repo and open it in Godot (*Import*, pick `project.godot`):
+   ```
+   git clone https://github.com/albertgras345/RTS.git
+   ```
+5. **Claude**: connect your own GitHub account to Claude and make sure the Claude GitHub App can access this repo. `CLAUDE.md` holds the shared rules for both Claudes.
+6. Optional art tools: Aseprite (paid) or LibreSprite (free) for sprites. Maps use Godot's TileMapLayer.
+
+## Playing together
+
+- **Same PC:** *Debug > Customize Run Instances*, 2 instances, arguments `-- --host` and `-- --join`.
+- **Same network:** the host clicks *Host*, the other player types the host's local IP (`ipconfig`) and clicks *Join*.
+- **Over the internet:** easiest is **Tailscale** (free): both install it, sign in to the same tailnet (or share the host's machine), and join using the host's `100.x.x.x` address. Alternative: forward UDP port **7777** on the host's router.
+- Windows Firewall will ask to allow Godot the first time you host: allow it on private networks.
+
+## Controls
+
+| Input | Action |
+|-------|--------|
+| Left click / drag | Select your units (Shift adds to the selection) |
+| Right click | Move selected units |
+| WASD / arrows | Pan camera |
+| Mouse wheel | Zoom |
