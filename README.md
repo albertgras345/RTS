@@ -44,6 +44,6 @@ The current build is a networked prototype. Each player starts with 8 workers an
 | Q / E while placing | Turn the building (moves the door to another wall) |
 | Left click one of your buildings | Select it |
 | C (building selected, unfinished) | Cancel it, even half built |
-| Hold Delete for 1 s (building selected, finished) | Demolish it (goods inside are lost; units it made stay) |
+| Hold Delete for 1 s (building selected, finished) | Demolish it (goods inside drop on the ground; units it made stay) |
 | WASD / arrows | Pan camera |
 | Mouse wheel | Zoom |
