@@ -98,8 +98,7 @@ func _add_player(peer_id: int) -> void:
 		_spawn_unit(UNIT_SCENE, peer_id, team, NavGrid.centre_of(base + Vector2i(i - 1, -1)))
 	for i in WORKERS_PER_PLAYER:
 		var cell := base + Vector2i(i - 2, 1)
-		var worker: Worker = _spawn_unit(WORKER_SCENE, peer_id, team, NavGrid.centre_of(cell))
-		worker.deposited.connect(_on_deposited)
+		_spawn_unit(WORKER_SCENE, peer_id, team, NavGrid.centre_of(cell))
 	_send_stock(peer_id)
 
 
@@ -113,8 +112,9 @@ func _spawn_unit(scene: PackedScene, peer_id: int, team: int, pos: Vector2) -> U
 	return unit
 
 
-## Server only.
-func _on_deposited(peer_id: int, type: ResourceNode.Type, amount: int) -> void:
+## Server only. Spendable stock: only what has reached a storage counts,
+## not what sits in camps. Called when a cart unloads (storage PR).
+func add_stock(peer_id: int, type: ResourceNode.Type, amount: int) -> void:
 	if not _stock.has(peer_id):
 		return
 	_stock[peer_id][type] += amount

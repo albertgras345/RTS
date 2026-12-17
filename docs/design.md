@@ -21,7 +21,7 @@ Buildings are **walled enclosures**, not solid blocks: a rectangle of wall block
 2. **Storage + cart** (next PR): building a storage spawns a **cart** in its centre after 2 s. The cart loops on its own: own camps -> storage. You can order a **priority pickup** from any camp, own or enemy (stealing), after which it returns to its loop. Resources only count as spendable once they are in the storage.
 3. From the warehouse, goods go to **production buildings**: crafting, troop production, refining (e.g. metal ore -> iron). *Later.*
 
-Carried goods are lost if a worker is given a different resource type. The HUD currently shows what has been dropped in your camps; once storage exists it will show the storage.
+Carried goods are lost if a worker is given a different resource type. The HUD only counts what is in storage, never what sits in camps.
 
 ## Units
 
