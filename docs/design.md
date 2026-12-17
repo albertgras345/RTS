@@ -66,6 +66,11 @@ Three slots, no backpack: **weapon**, **armour**, **shield**. Damage per hit = w
 
 Each player starts with 8 workers and 5 troops: 2 sword + leather + shield, 1 spear + leather + shield, 1 bow + leather, 1 bow without armour. Equipping in game (UI, and items coming from production) is still to do: the server API is `Unit.equip()`.
 
+## Movement
+
+- Paths: see `NavGrid` under Buildings (walls and doors).
+- A group sent somewhere forms up facing the way it travelled: melee in front, ranged behind, workers at the back. Units keep their left/right order so they don't cross.
+
 ## Open questions
 
 - Population cap, how new units are produced.
