@@ -9,10 +9,10 @@ script = ExtResource("1_hud")
 [node name="Bar" type="PanelContainer" parent="."]
 offset_left = 8.0
 offset_top = 8.0
-offset_right = 420.0
+offset_right = 500.0
 offset_bottom = 40.0
 
 [node name="Stock" type="Label" parent="Bar"]
 unique_name_in_owner = true
 layout_mode = 2
-text = "Wood 0   Stone 0   Food 0   Metal 0"
+text = "Storage:   Wood 0   Stone 0   Food 0   Metal 0"

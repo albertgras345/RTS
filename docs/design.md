@@ -6,13 +6,22 @@ Living document: the decisions so far. Update it when you decide something.
 
 Realistic medieval. No magic or fantasy creatures. Placeholder art is drawn in code until sprites exist.
 
+## Buildings
+
+Buildings are **walled enclosures**, not solid blocks: a rectangle of wall blocks with one **door** (bottom wall, centre). *Implemented for the camp.*
+
+- Your own units walk in and out through your door. Enemies can't pass a standing door.
+- Every block has its own hp: wall 300, door 120. Any unit can attack an enemy block (right-click it). A broken block is rubble that anyone can walk through.
+- Once inside, enemies can kill whoever is in there and (with a cart, next PR) take whatever is stored.
+- Units path around walls on a 24 px grid (`NavGrid`, AStarGrid2D per player because doors are per-owner).
+
 ## Economy (logistics chain)
 
-1. **Workers** gather from resource nodes (trees -> wood, rocks -> stone, berry bushes -> food, veins -> metal) and carry up to 10 units at a time to the nearest **stockpile** of their owner. *Implemented.*
-2. **Carts** (later) haul from stockpiles to a central **warehouse**.
+1. **Workers** gather from resource nodes (trees -> wood, rocks -> stone, berry bushes -> food, veins -> metal), carry up to 10 units at a time and drop them **inside** the nearest own camp **for that resource**: lumber camp (wood), quarry (stone), mine (metal), food gatherer (food). Each base starts with one of each next to its resource cluster. Goods stay in the camp. *Implemented.*
+2. **Storage + cart** (next PR): building a storage spawns a **cart** in its centre after 2 s. The cart loops on its own: own camps -> storage. You can order a **priority pickup** from any camp, own or enemy (stealing), after which it returns to its loop. Resources only count as spendable once they are in the storage.
 3. From the warehouse, goods go to **production buildings**: crafting, troop production, refining (e.g. metal ore -> iron). *Later.*
 
-Resources are only counted once they reach a stockpile. Carried goods are lost if a worker is given a different resource type.
+Carried goods are lost if a worker is given a different resource type. The HUD only counts what is in storage, never what sits in camps.
 
 ## Units
 
@@ -24,5 +33,7 @@ Resources are only counted once they reach a stockpile. Carried goods are lost i
 ## Open questions
 
 - Who owns which systems (see CLAUDE.md ownership table).
-- Population cap, building placement, how new units are produced.
+- Can an enemy cart drive through a closed door, or must it be broken first? (current plan: must be broken)
+- Building construction (placement, cost, who builds), and wall shapes per building type.
+- Population cap, how new units are produced.
 - Map: size, fog of war, terrain types.

@@ -14,6 +14,7 @@ const ATTACK_COOLDOWN := 0.8
 ## Idle units attack enemies that come this close.
 const AGGRO_RANGE := 140.0
 const ARRIVE_DISTANCE := 4.0
+const REPATH_INTERVAL := 0.5
 const HIT_FLASH_TIME := 0.12
 const TEAM_COLOURS: Array[Color] = [
 	Color("4fa3e0"), Color("e0604f"), Color("6fcf5f"), Color("e0c84f"),
@@ -44,10 +45,14 @@ var selected := false:
 		queue_redraw()
 
 # Server-only state.
-var _move_target := Vector2.ZERO
 var _moving := false
 var _attack_target: Unit = null
+var _attack_building: Building = null
+var _attack_block := -1
 var _cooldown := 0.0
+var _path := PackedVector2Array()
+var _path_goal := Vector2.INF
+var _repath_timer := 0.0
 
 # Local visual state (every peer).
 var _flash_to := Vector2.ZERO
@@ -56,7 +61,6 @@ var _flash_time := 0.0
 
 func _ready() -> void:
 	add_to_group("units")
-	_move_target = position
 	queue_redraw()
 
 
@@ -70,40 +74,59 @@ func _physics_process(delta: float) -> void:
 	if not multiplayer.is_server():
 		return
 	_cooldown = maxf(_cooldown - delta, 0.0)
+	_repath_timer = maxf(_repath_timer - delta, 0.0)
+	var before := position
 
 	if not is_instance_valid(_attack_target) or _attack_target.is_queued_for_deletion():
 		_attack_target = null
+	if not is_instance_valid(_attack_building) or not _attack_building.is_block_standing(_attack_block):
+		_attack_building = null
+		_attack_block = -1
 	if _server_tick(delta):
-		_separate()
+		_separate(before)
 		return
-	if _attack_target == null and not _moving and auto_aggro():
+	if _attack_target == null and _attack_building == null and not _moving and auto_aggro():
 		_attack_target = _find_enemy_in(AGGRO_RANGE)
 
 	if _attack_target:
-		var dist := position.distance_to(_attack_target.position)
-		if dist > ATTACK_RANGE:
-			position = position.move_toward(_attack_target.position, SPEED * delta)
-		elif _cooldown == 0.0:
-			_strike(_attack_target)
+		_engage(_attack_target.position, delta, func() -> void: _strike(_attack_target))
+	elif _attack_building:
+		var block_pos := _attack_building.block_centre(_attack_block)
+		_engage(block_pos, delta, func() -> void: _strike_block(_attack_building, _attack_block))
 	elif _moving:
-		position = position.move_toward(_move_target, SPEED * delta)
-		if position.distance_to(_move_target) <= ARRIVE_DISTANCE:
+		if _walk_to(_path_goal, ARRIVE_DISTANCE, delta):
 			_moving = false
 
-	_separate()
+	_separate(before)
 
 
 ## Server only: walk to a point, ignoring enemies on the way.
 func command_move(point: Vector2) -> void:
-	_attack_target = null
-	_move_target = point
+	_clear_orders()
 	_moving = true
+	_set_goal(point)
 
 
 ## Server only: chase and attack a unit.
 func command_attack(target: Unit) -> void:
-	_moving = false
+	_clear_orders()
 	_attack_target = target
+
+
+## Server only: hit a wall block or door of an enemy building.
+func command_attack_block(building: Building, index: int) -> void:
+	_clear_orders()
+	_attack_building = building
+	_attack_block = index
+
+
+func _clear_orders() -> void:
+	_moving = false
+	_attack_target = null
+	_attack_building = null
+	_attack_block = -1
+	_path = PackedVector2Array()
+	_path_goal = Vector2.INF
 
 
 ## Server only.
@@ -112,8 +135,53 @@ func take_damage(amount: int, attacker: Unit) -> void:
 	if hp <= 0:
 		queue_free()  # MultiplayerSpawner removes it on every client.
 		return
-	if retaliates() and _attack_target == null and not _moving and is_instance_valid(attacker):
+	if retaliates() and _attack_target == null and _attack_building == null \
+			and not _moving and is_instance_valid(attacker):
 		_attack_target = attacker
+
+
+## Walk towards `point` along the nav grid; returns true once within
+## `stop_distance`. Re-plans when the goal moves or every so often, so it
+## reacts to doors opening and walls breaking.
+func _walk_to(point: Vector2, stop_distance: float, delta: float) -> bool:
+	if position.distance_to(point) <= stop_distance:
+		return true
+	if _path_goal.distance_to(point) > NavGrid.CELL * 0.5 or _repath_timer == 0.0 or _path.is_empty():
+		_set_goal(point)
+	var step := SPEED * delta
+	while step > 0.0 and not _path.is_empty():
+		var next := _path[0]
+		var dist := position.distance_to(next)
+		if dist <= step:
+			position = next
+			step -= dist
+			_path.remove_at(0)
+		else:
+			position = position.move_toward(next, step)
+			step = 0.0
+	# An empty path means we're as close as the grid lets us get.
+	return position.distance_to(point) <= stop_distance or _path.is_empty()
+
+
+func _set_goal(point: Vector2) -> void:
+	_path_goal = point
+	_repath_timer = REPATH_INTERVAL
+	var nav := _nav()
+	_path = nav.find_path(owner_peer, position, point) if nav else PackedVector2Array([point])
+
+
+## Close in on `point` and call `strike` when in range and off cooldown.
+func _engage(point: Vector2, delta: float, strike: Callable) -> void:
+	if position.distance_to(point) > ATTACK_RANGE:
+		_walk_to(point, ATTACK_RANGE * 0.9, delta)
+	elif _cooldown == 0.0:
+		strike.call()
+
+
+func _nav() -> NavGrid:
+	if not is_inside_tree():
+		return null
+	return get_tree().get_first_node_in_group("nav_grid") as NavGrid
 
 
 ## Stats. Subclasses (e.g. Worker) override these.
@@ -157,6 +225,12 @@ func _strike(target: Unit) -> void:
 	target.take_damage(damage(), self)
 
 
+func _strike_block(building: Building, index: int) -> void:
+	_cooldown = ATTACK_COOLDOWN
+	_show_attack.rpc(building.block_centre(index))
+	building.damage_block(index, damage())
+
+
 func _find_enemy_in(radius: float) -> Unit:
 	var best: Unit = null
 	var best_dist := radius
@@ -171,7 +245,8 @@ func _find_enemy_in(radius: float) -> Unit:
 
 
 ## Push apart from overlapping units so groups don't stack on one point.
-func _separate() -> void:
+## Never pushes a unit into a cell it can't walk on.
+func _separate(before: Vector2) -> void:
 	for other: Unit in get_tree().get_nodes_in_group("units"):
 		if other == self:
 			continue
@@ -180,6 +255,10 @@ func _separate() -> void:
 		var min_dist := radius() + other.radius()
 		if dist < min_dist and dist > 0.01:
 			position += away / dist * (min_dist - dist) * 0.5
+	var nav := _nav()
+	if nav and not nav.is_walkable(NavGrid.cell_of(position), owner_peer) \
+			and nav.is_walkable(NavGrid.cell_of(before), owner_peer):
+		position = before
 
 
 ## Visual only, sent by the server to everyone.
