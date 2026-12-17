@@ -39,8 +39,8 @@ var _pop_text := ""
 var _stock_text := "Storage:   Wood 0   Stone 0   Food 0   Metal 0"
 
 
-func show_pop(pop: int, cap: int) -> void:
-	_pop_text = "Pop %d/%d" % [pop, cap]
+func show_pop(workers: int, worker_cap: int, troops: int, troop_cap: int) -> void:
+	_pop_text = "Workers %d/%d   Troops %d/%d" % [workers, worker_cap, troops, troop_cap]
 	stock_label.text = _stock_text + "      " + _pop_text
 
 

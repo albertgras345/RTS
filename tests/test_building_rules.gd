@@ -4,7 +4,7 @@ extends SceneTree
 ##  1. Door rotation: door_side LEFT puts the door in the left wall.
 ##  2. Placement: an enemy unit in the way blocks it; our own unit in the
 ##     way is fine and walks out of the footprint.
-##  3. A house raises the population cap by 2; half its blocks down stops it
+##  3. A house raises the worker cap by 2 (not the troop cap); half its blocks down stops it
 ##     working, repairs bring it back, 80% down destroys it and the cap
 ##     drops again.
 ##  4. A blueprint nobody has built falls at the first enemy hit.
@@ -72,10 +72,12 @@ func _process(delta: float) -> bool:
 				var area := Rect2(_house.position, Vector2(_house.size_cells) * NavGrid.CELL)
 				_check(not area.has_point(_own.position), "our unit should have walked out")
 				# 3. Population cap and damage states.
-				var cap: int = _game.pop_cap_of(1)
+				var cap: int = _game.pop_cap_of(1, false)
+				var troop_cap: int = _game.pop_cap_of(1, true)
 				while _house.needs_work():
 					_house.work_block(_house.next_block_to_work(_house.centre()), 1000)
-				_check(_game.pop_cap_of(1) == cap + 2, "house should add 2 to the cap")
+				_check(_game.pop_cap_of(1, false) == cap + 2, "house should add 2 to the worker cap")
+				_check(_game.pop_cap_of(1, true) == troop_cap, "house should not change the troop cap")
 				var n := _house.blocks().size()
 				for i in int(ceil(n * 0.5)):
 					_house.damage_block(i, 10000)
@@ -88,7 +90,7 @@ func _process(delta: float) -> bool:
 				_mark_cap = cap
 				_next()
 		2:
-			_check(_game.pop_cap_of(1) == _mark_cap, "cap drops back when the house is gone")
+			_check(_game.pop_cap_of(1, false) == _mark_cap, "cap drops back when the house is gone")
 			# 4. Blueprint falls at the first hit.
 			var plan: Building = _game.place_building(1, HOUSE_ID, Vector2i(30, 20))
 			plan.damage_block(0, 1)
