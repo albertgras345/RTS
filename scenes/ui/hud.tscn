@@ -16,3 +16,31 @@ offset_bottom = 40.0
 unique_name_in_owner = true
 layout_mode = 2
 text = "Storage:   Wood 0   Stone 0   Food 0   Metal 0"
+
+[node name="BuildMenu" type="PanelContainer" parent="."]
+anchors_preset = 7
+anchor_left = 0.5
+anchor_top = 1.0
+anchor_right = 0.5
+anchor_bottom = 1.0
+offset_left = -330.0
+offset_top = -70.0
+offset_right = 330.0
+offset_bottom = -8.0
+grow_horizontal = 2
+grow_vertical = 0
+
+[node name="VBox" type="VBoxContainer" parent="BuildMenu"]
+layout_mode = 2
+
+[node name="BuildButtons" type="HBoxContainer" parent="BuildMenu/VBox"]
+unique_name_in_owner = true
+layout_mode = 2
+alignment = 1
+
+[node name="Hint" type="Label" parent="BuildMenu/VBox"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 12
+text = "Build (free): pick one, left click to place, Shift+click to place more, right click or Esc to cancel. Selected workers start building."
+horizontal_alignment = 1
+autowrap_mode = 3

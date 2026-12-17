@@ -10,18 +10,15 @@ signal stock_changed(stock: PackedInt32Array)
 const UNIT_SCENE := preload("res://scenes/units/unit.tscn")
 const WORKER_SCENE := preload("res://scenes/units/worker.tscn")
 const RESOURCE_SCENE := preload("res://scenes/economy/resource_node.tscn")
-const CAMP_SCENE := preload("res://scenes/buildings/camp.tscn")
-const CAMP_SIZE := Vector2i(4, 4)
 const SOLDIERS_PER_PLAYER := 3
 const WORKERS_PER_PLAYER := 4
-## Each base has one camp per resource, each next to its resource cluster.
-## Offsets are in cells from the base centre: [type, camp origin, nodes].
+## Resource clusters around each base, in cells from the base centre:
+## [type, nodes]. Players start with no buildings and place their camps.
 const BASE_LAYOUT := [
-	[ResourceNode.Type.WOOD, Vector2i(-8, -7),
-			[Vector2i(-10, -8), Vector2i(-11, -5), Vector2i(-9, -10), Vector2i(-6, -10)]],
-	[ResourceNode.Type.STONE, Vector2i(4, -7), [Vector2i(10, -8), Vector2i(10, -5)]],
-	[ResourceNode.Type.METAL, Vector2i(4, 3), [Vector2i(10, 4), Vector2i(10, 7)]],
-	[ResourceNode.Type.FOOD, Vector2i(-8, 3), [Vector2i(-11, 4), Vector2i(-11, 7)]],
+	[ResourceNode.Type.WOOD, [Vector2i(-10, -8), Vector2i(-11, -5), Vector2i(-9, -10), Vector2i(-6, -10)]],
+	[ResourceNode.Type.STONE, [Vector2i(10, -8), Vector2i(10, -5)]],
+	[ResourceNode.Type.METAL, [Vector2i(10, 4), Vector2i(10, 7)]],
+	[ResourceNode.Type.FOOD, [Vector2i(-11, 4), Vector2i(-11, 7)]],
 ]
 ## Base centres in cells. The layout spans about 22 x 18 cells.
 const SPAWN_CELLS: Array[Vector2i] = [
@@ -43,24 +40,24 @@ var _teams: Dictionary[int, int] = {}
 var _stock: Dictionary[int, PackedInt32Array] = {}
 var _drag_start := Vector2.ZERO
 var _dragging := false
-
-
 var _camera_placed := false
+## Local: BuildingTypes id being placed, or -1.
+var _placing := -1
 
 
 func _ready() -> void:
-	buildings.child_entered_tree.connect(_on_building_added)
+	units.child_entered_tree.connect(_on_unit_added)
 
 
-## Centre the camera on our base the first time one of our buildings appears.
-func _on_building_added(node: Node) -> void:
+## Centre the camera on our base the first time one of our units appears.
+func _on_unit_added(node: Node) -> void:
 	if _camera_placed:
 		return
 	await get_tree().process_frame
-	var building := node as Building
-	if is_instance_valid(building) and building.owner_peer == multiplayer.get_unique_id() and not _camera_placed:
+	var unit := node as Unit
+	if is_instance_valid(unit) and unit.is_mine() and not _camera_placed:
 		_camera_placed = true
-		camera.position = building.centre()
+		camera.position = unit.position
 
 
 ## Called by main.gd on the host once the server is up.
@@ -78,16 +75,8 @@ func _add_player(peer_id: int) -> void:
 	_stock[peer_id] = empty
 	var base := SPAWN_CELLS[team % SPAWN_CELLS.size()]
 
-	# One camp per resource type, door facing down, with its nodes nearby.
 	for entry: Array in BASE_LAYOUT:
-		var camp: Camp = CAMP_SCENE.instantiate()
-		camp.owner_peer = peer_id
-		camp.team = team
-		camp.size_cells = CAMP_SIZE
-		camp.accepts = entry[0]
-		camp.position = Vector2(base + entry[1]) * NavGrid.CELL
-		buildings.add_child(camp, true)
-		for offset: Vector2i in entry[2]:
+		for offset: Vector2i in entry[1]:
 			var node: ResourceNode = RESOURCE_SCENE.instantiate()
 			node.type = entry[0]
 			node.position = NavGrid.centre_of(base + offset)
@@ -155,6 +144,9 @@ func _free_team() -> int:
 func _unhandled_input(event: InputEvent) -> void:
 	if not Network.is_online():
 		return
+	if _placing != -1 and _placement_input(event):
+		get_viewport().set_input_as_handled()
+		return
 	if event is InputEventMouseButton:
 		var mb := event as InputEventMouseButton
 		if mb.button_index == MOUSE_BUTTON_LEFT:
@@ -169,6 +161,76 @@ func _unhandled_input(event: InputEvent) -> void:
 			_order(get_global_mouse_position())
 	elif event is InputEventMouseMotion and _dragging:
 		overlay.show_rect(_drag_start, get_global_mouse_position())
+
+
+# --- Construction (local placement, then a request to the server) ---
+
+## Called by the HUD's build menu.
+func start_placing(type_id: int) -> void:
+	_placing = type_id
+	_dragging = false
+	overlay.clear()
+	_update_ghost()
+
+
+func cancel_placing() -> void:
+	_placing = -1
+	overlay.clear_ghost()
+
+
+## Handles input while placing. Returns true if it used the event.
+func _placement_input(event: InputEvent) -> bool:
+	if event is InputEventMouseMotion:
+		_update_ghost()
+		return false
+	if event.is_action_pressed("ui_cancel"):
+		cancel_placing()
+		return true
+	if event is InputEventMouseButton and event.pressed:
+		var mb := event as InputEventMouseButton
+		if mb.button_index == MOUSE_BUTTON_RIGHT:
+			cancel_placing()
+			return true
+		if mb.button_index == MOUSE_BUTTON_LEFT:
+			var origin := _ghost_origin()
+			if can_place(_placing, origin):
+				request_place.rpc_id(1, _placing, origin, _selected_names())
+				if not mb.shift_pressed:  # Shift keeps placing more.
+					cancel_placing()
+			return true
+	return false
+
+
+func _ghost_origin() -> Vector2i:
+	var size := BuildingTypes.size_of(_placing)
+	return NavGrid.cell_of(get_global_mouse_position()) - size / 2
+
+
+func _update_ghost() -> void:
+	if _placing == -1:
+		return
+	var origin := _ghost_origin()
+	var rect := Rect2(Vector2(origin) * NavGrid.CELL, Vector2(BuildingTypes.size_of(_placing)) * NavGrid.CELL)
+	overlay.show_ghost(rect, can_place(_placing, origin))
+
+
+## True if building `type_id` fits with its top-left at `origin`: inside the
+## map, at least one free cell from other buildings, and no resource inside.
+## Runs on every peer (for the green/red ghost) and on the server to check.
+func can_place(type_id: int, origin: Vector2i) -> bool:
+	if type_id < 0 or type_id >= BuildingTypes.LIST.size():
+		return false
+	var rect := Rect2i(origin, BuildingTypes.size_of(type_id))
+	if not Rect2i(Vector2i.ZERO, NavGrid.SIZE).encloses(rect):
+		return false
+	for building: Building in buildings.get_children():
+		if building.footprint().grow(1).intersects(rect):
+			return false
+	var world_rect := Rect2(Vector2(rect.position) * NavGrid.CELL, Vector2(rect.size) * NavGrid.CELL)
+	for node: ResourceNode in resources.get_children():
+		if world_rect.grow(node.radius()).has_point(node.position):
+			return false
+	return true
 
 
 func _select(from: Vector2, to: Vector2, add: bool) -> void:
@@ -201,6 +263,9 @@ func _order(point: Vector2) -> void:
 		if building.is_block_standing(block):
 			request_attack_block.rpc_id(1, names, building.name, block)
 			return
+	if building and building.owner_peer == multiplayer.get_unique_id() and building.needs_work():
+		request_build.rpc_id(1, names, building.name)
+		return
 	var resource := _resource_at(point)
 	if resource:
 		request_gather.rpc_id(1, names, resource.name)
@@ -317,3 +382,34 @@ func request_return_cargo(unit_names: PackedStringArray) -> void:
 	for unit in _owned_units(unit_names):
 		if unit is Worker:
 			(unit as Worker).command_return_cargo()
+
+
+## Runs on the server. Places a blueprint; the sender's selected workers
+## start building it. Everything is free for now.
+@rpc("any_peer", "call_local", "reliable")
+func request_place(type_id: int, origin: Vector2i, unit_names: PackedStringArray) -> void:
+	if not multiplayer.is_server():
+		return
+	var sender := multiplayer.get_remote_sender_id()
+	if sender == 0:
+		sender = 1
+	if not _teams.has(sender) or not can_place(type_id, origin):
+		return
+	var building := BuildingTypes.instantiate(type_id, origin, sender, _teams[sender])
+	buildings.add_child(building, true)
+	for unit in _owned_units(unit_names):
+		if unit is Worker:
+			(unit as Worker).command_build(building)
+
+
+## Runs on the server. The sender's workers build or repair their building.
+@rpc("any_peer", "call_local", "reliable")
+func request_build(unit_names: PackedStringArray, building_name: String) -> void:
+	if not multiplayer.is_server():
+		return
+	var building := buildings.get_node_or_null(NodePath(building_name)) as Building
+	if building == null:
+		return
+	for unit in _owned_units(unit_names):
+		if unit is Worker and unit.owner_peer == building.owner_peer:
+			(unit as Worker).command_build(building)

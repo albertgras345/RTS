@@ -24,6 +24,12 @@ properties/5/replication_mode = 2
 properties/6/path = NodePath(".:accepts")
 properties/6/spawn = true
 properties/6/replication_mode = 0
+properties/7/path = NodePath(".:standing")
+properties/7/spawn = true
+properties/7/replication_mode = 2
+properties/8/path = NodePath(".:is_complete")
+properties/8/spawn = true
+properties/8/replication_mode = 2
 
 [node name="Camp" type="Node2D"]
 script = ExtResource("1_camp")

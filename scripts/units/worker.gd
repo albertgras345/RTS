@@ -14,8 +14,12 @@ const GATHER_INTERVAL := 0.5
 const GATHER_REACH := 10.0
 ## When a resource runs out, look for another of the same type this close.
 const SEARCH_RADIUS := 400.0
+## hp of wall a worker adds per second when building or repairing.
+const BUILD_RATE := 60.0
+## Workers build a block from the next cell, not from inside it.
+const BUILD_REACH := 30.0
 
-enum Job { NONE, TO_RESOURCE, GATHERING, TO_CAMP }
+enum Job { NONE, TO_RESOURCE, GATHERING, TO_CAMP, BUILDING }
 
 ## Replicated so every peer can draw what the worker carries.
 @export var carried_type: ResourceNode.Type = ResourceNode.Type.WOOD:
@@ -32,6 +36,9 @@ var _resource: ResourceNode = null
 var _resource_type := ResourceNode.Type.WOOD
 var _resource_spot := Vector2.ZERO
 var _gather_timer := 0.0
+var _site: Building = null
+var _site_block := -1
+var _build_carry := 0.0
 
 
 func max_hp() -> int:
@@ -74,6 +81,15 @@ func command_gather(resource: ResourceNode) -> void:
 	_job = Job.TO_RESOURCE if carried_amount < CAPACITY else Job.TO_CAMP
 
 
+## Server only: build (or repair) this building of ours until it's done.
+func command_build(site: Building) -> void:
+	command_move(position)
+	_moving = false
+	_site = site
+	_site_block = -1
+	_job = Job.BUILDING
+
+
 ## Server only: take the current load to the camp now.
 func command_return_cargo() -> void:
 	if carried_amount == 0:
@@ -103,6 +119,8 @@ func _server_tick(delta: float) -> bool:
 				carried_amount += _resource.take(1)
 				if carried_amount >= CAPACITY or _resource.is_depleted():
 					_job = Job.TO_CAMP
+		Job.BUILDING:
+			_build_tick(delta)
 		Job.TO_CAMP:
 			var camp := _nearest_camp()
 			if camp == null:
@@ -118,6 +136,27 @@ func _server_tick(delta: float) -> bool:
 		_:
 			return false
 	return true
+
+
+func _build_tick(delta: float) -> void:
+	if not is_instance_valid(_site) or _site.is_queued_for_deletion():
+		_job = Job.NONE
+		return
+	if _site_block == -1 or (_site.is_block_standing(_site_block)
+			and _site.block_hp[_site_block] >= _site.max_hp_of(_site_block)):
+		_site_block = _site.next_block_to_work(position)
+		if _site_block == -1:
+			_job = Job.NONE  # Finished.
+			return
+	var target := _site.block_centre(_site_block)
+	if not _walk_to(target, BUILD_REACH, delta) or position.distance_to(target) > BUILD_REACH * 1.5:
+		return
+	# Whole hp points only; keep the fraction for the next frame.
+	_build_carry += BUILD_RATE * delta
+	var amount := int(_build_carry)
+	_build_carry -= amount
+	if amount > 0 and _site.work_block(_site_block, amount):
+		_site_block = -1
 
 
 func _set_resource(resource: ResourceNode) -> void:
@@ -150,7 +189,7 @@ func _nearest_camp() -> Camp:
 	var best_dist := INF
 	for camp: Camp in get_tree().get_nodes_in_group("camps"):
 		if camp.owner_peer != owner_peer or camp.is_queued_for_deletion() \
-				or not camp.accepts_type(carried_type):
+				or not camp.is_complete or not camp.accepts_type(carried_type):
 			continue
 		var dist := position.distance_to(camp.centre())
 		if dist < best_dist:

@@ -17,7 +17,7 @@ scripts/           .gd files, mirroring scenes/
   game/            match logic, camera, selection, NavGrid pathfinding
   units/           unit behaviour (Unit base class, Worker)
   economy/         resources and stock
-  buildings/       Building (walled enclosure) base class, Camp
+  buildings/       Building (walled enclosure) base class, Camp, Storage, BuildingTypes
   ui/              menus and HUD
 assets/            sprites/, audio/, maps/, fonts/ (binary files go through Git LFS)
 tests/             headless test scripts (see Testing)
