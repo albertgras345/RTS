@@ -42,7 +42,5 @@ Carried goods are lost if a worker is given a different resource type. The HUD o
 
 ## Open questions
 
-- Who owns which systems (see CLAUDE.md ownership table).
-- Building construction (placement, cost, who builds), and wall shapes per building type.
 - Population cap, how new units are produced.
 - Map: size, fog of war, terrain types.

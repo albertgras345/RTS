@@ -53,10 +53,11 @@ docs/              design notes and decisions (read docs/design.md first)
 
 | Area | Owner |
 |------|-------|
-| Units, pathfinding, combat, AI | _TBD_ |
-| Networking, lobby, UI/HUD, maps | _TBD_ |
+| Units, pathfinding, combat, AI | jag |
+| Networking, lobby, UI/HUD, maps | albert |
+| Economy, resources, buildings, construction, carts | albert |
 
-Fill this in once you've split the work. Touching the other person's area is fine, but say so in the PR.
+One pathfinder only: `scripts/game/nav_grid.gd` (it knows walls and doors). Touching the other person's area is fine, but say so in the PR.
 
 ## Testing a change
 
