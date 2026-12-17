@@ -9,6 +9,7 @@ const HOUSE_SCENE := preload("res://scenes/buildings/house.tscn")
 const WORKER_SCENE := preload("res://scenes/units/worker.tscn")
 const BARRACKS_SCENE := preload("res://scenes/buildings/barracks.tscn")
 const TROOP_SCENE := preload("res://scenes/units/unit.tscn")
+const STABLE_SCENE := preload("res://scenes/buildings/stable.tscn")
 const CAMP_SIZE := Vector2i(4, 4)
 const STORAGE_SIZE := Vector2i(6, 6)
 
@@ -20,20 +21,17 @@ const LIST := [
 	{"name": "Storage", "scene": STORAGE_SCENE, "size": STORAGE_SIZE, "accepts": -1},
 	# 2 villagers 4 s after it is finished; a dead one comes back after 15 s.
 	{"name": "House", "scene": HOUSE_SCENE, "size": Vector2i(4, 4), "accepts": -1,
-		"icon_colour": House.ROOF_COLOUR, "unit_scene": WORKER_SCENE,
+		"unit_scene": WORKER_SCENE,
 		"slots": 2, "first_delay": 4.0, "respawn_delay": 15.0},
 	# 5 troops 4 s after it is finished; each one that dies is replaced
-	# after 10 s, with the same equipment.
+	# after 10 s.
 	{"name": "Barracks", "scene": BARRACKS_SCENE, "size": Vector2i(6, 6), "accepts": -1,
-		"icon_colour": Barracks.FLOOR_COLOUR, "unit_scene": TROOP_SCENE,
+		"unit_scene": TROOP_SCENE,
 		"slots": 5, "first_delay": 4.0, "respawn_delay": 10.0,
-		"loadouts": [
-			[Equipment.Weapon.SWORD, Equipment.Armor.LEATHER, Equipment.Shield.ROUND],
-			[Equipment.Weapon.SWORD, Equipment.Armor.LEATHER, Equipment.Shield.ROUND],
-			[Equipment.Weapon.SPEAR, Equipment.Armor.LEATHER, Equipment.Shield.ROUND],
-			[Equipment.Weapon.BOW, Equipment.Armor.LEATHER, Equipment.Shield.NONE],
-			[Equipment.Weapon.BOW, Equipment.Armor.LEATHER, Equipment.Shield.NONE],
-		]},
+		# Troops come out with nothing (fists); equipping them comes later.
+		"loadouts": [[Equipment.Weapon.NONE, Equipment.Armor.NONE, Equipment.Shield.NONE]]},
+	# One horse every 8 s while it has fewer than 5 riderless horses.
+	{"name": "Stable", "scene": STABLE_SCENE, "size": Vector2i(6, 6), "accepts": -1},
 ]
 
 

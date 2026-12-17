@@ -14,7 +14,6 @@ const BUTTON_COLOUR := Color("4a3a28")
 const BUTTON_HOVER := Color("5e4a33")
 const BUTTON_PRESSED := Color("3a2d1f")
 const TEXT_COLOUR := Color("f0e6d2")
-const ICON_SIZE := 40
 
 @onready var stock_label: Label = %Stock
 @onready var bar: PanelContainer = $Bar
@@ -58,10 +57,7 @@ func _make_button(id: int) -> Button:
 	var size: Vector2i = entry["size"]
 	var button := Button.new()
 	button.focus_mode = Control.FOCUS_NONE
-	button.custom_minimum_size = Vector2(112, 84)
-	button.icon = _make_icon(entry)
-	button.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	button.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
+	button.custom_minimum_size = Vector2(100, 44)
 	button.text = entry["name"]
 	button.tooltip_text = "%s (%dx%d)  [%s]" % [entry["name"], size.x, size.y, _hotkey_name(id)]
 	button.add_theme_font_size_override("font_size", 13)
@@ -83,24 +79,6 @@ func _make_button(id: int) -> Button:
 
 func _hotkey_name(id: int) -> String:
 	return OS.get_keycode_string(HOTKEYS[id]) if id < HOTKEYS.size() else ""
-
-
-## A small top-down picture of the building: wall ring, door gap at the
-## bottom, and the floor tinted by what it holds.
-func _make_icon(entry: Dictionary) -> ImageTexture:
-	var image := Image.create_empty(ICON_SIZE, ICON_SIZE, false, Image.FORMAT_RGBA8)
-	var floor_colour := Color("6e6253")
-	var accepts: int = entry.get("accepts", -1)
-	if accepts >= 0:
-		floor_colour = ResourceNode.TYPE_COLOURS[accepts].lerp(Color.BLACK, 0.2)
-	elif entry.has("icon_colour"):
-		floor_colour = entry["icon_colour"]
-	var wall := 6
-	var door := 10
-	image.fill_rect(Rect2i(0, 0, ICON_SIZE, ICON_SIZE), Building.WALL_COLOUR)
-	image.fill_rect(Rect2i(wall, wall, ICON_SIZE - wall * 2, ICON_SIZE - wall * 2), floor_colour)
-	image.fill_rect(Rect2i((ICON_SIZE - door) / 2, ICON_SIZE - wall, door, wall), Building.DOOR_COLOUR)
-	return ImageTexture.create_from_image(image)
 
 
 func _panel_style() -> StyleBoxFlat:

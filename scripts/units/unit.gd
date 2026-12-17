@@ -9,6 +9,8 @@ extends Node2D
 ## assets/sprites/.
 
 const SPEED := 145.0
+## A troop on horseback moves this much faster.
+const MOUNTED_SPEED_FACTOR := 1.5
 const RADIUS := 12.0
 const MAX_HP := 80
 ## Only used as a reference distance (e.g. by tests): a sword's reach.
@@ -53,6 +55,12 @@ const TEAM_COLOURS: Array[Color] = [
 @export var shield: Equipment.Shield = Equipment.Shield.NONE:
 	set(value):
 		shield = value
+		queue_redraw()
+
+## True once a troop has mounted a horse (see Horse); it rides until it dies.
+@export var mounted := false:
+	set(value):
+		mounted = value
 		queue_redraw()
 
 ## Local only: whether this player has the unit selected.
@@ -255,7 +263,8 @@ func damage() -> int:
 
 
 func speed() -> float:
-	return SPEED - Equipment.weight(armor, shield)
+	var on_foot := SPEED - Equipment.weight(armor, shield)
+	return on_foot * MOUNTED_SPEED_FACTOR if mounted else on_foot
 
 
 ## Centre-to-centre distance from which this unit can hit.
@@ -378,6 +387,8 @@ func _show_attack(target_position: Vector2) -> void:
 func _draw() -> void:
 	var colour := TEAM_COLOURS[team % TEAM_COLOURS.size()]
 	var r := radius()
+	if mounted:  # Placeholder until sprites: a ring for the horse.
+		draw_arc(Vector2.ZERO, r + 4.0, 0.0, TAU, 24, Color.BLACK, 3.0)
 	draw_circle(Vector2.ZERO, r, colour)
 	draw_arc(Vector2.ZERO, r, 0.0, TAU, 24, colour.darkened(0.5), 2.0)
 	if selected:

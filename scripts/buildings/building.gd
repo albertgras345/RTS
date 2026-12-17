@@ -269,9 +269,23 @@ func _draw() -> void:
 			var ratio := float(hp) / max_hp
 			draw_rect(Rect2(rect.position + Vector2(2, -5), Vector2((cell - 4) * ratio, 3)),
 					Color("e0604f") if ratio < 0.35 else Color("e0c84f"))
-	_draw_contents(inner)
+	_draw_label(inner)
 
 
-## Hook for subclasses (e.g. Camp shows what it holds).
-func _draw_contents(_inner: Rect2) -> void:
-	pass
+## Placeholder art until sprites: just the building's name (and what it
+## holds) written in the middle.
+func _draw_label(inner: Rect2) -> void:
+	var font := ThemeDB.fallback_font
+	var lines := label().split("\n")
+	var size := 13
+	var height := font.get_height(size)
+	var y := inner.get_center().y - height * lines.size() / 2.0 + font.get_ascent(size)
+	for line in lines:
+		draw_string(font, Vector2(inner.position.x, y), line, HORIZONTAL_ALIGNMENT_CENTER,
+				inner.size.x, size, Color.WHITE if is_complete else Color(1, 1, 1, 0.5))
+		y += height
+
+
+## Text shown on the building. Subclasses add what they hold.
+func label() -> String:
+	return "Building"

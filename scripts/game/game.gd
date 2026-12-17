@@ -12,6 +12,9 @@ signal worker_selected_changed(selected: bool)
 const UNIT_SCENE := preload("res://scenes/units/unit.tscn")
 const WORKER_SCENE := preload("res://scenes/units/worker.tscn")
 const CART_SCENE := preload("res://scenes/units/cart.tscn")
+const HORSE_SCENE := preload("res://scenes/units/horse.tscn")
+## A troop mounts its horse once this close (centre to centre, px).
+const MOUNT_REACH := 28.0
 ## A finished storage gets its cart after this many seconds.
 const CART_DELAY := 2.0
 const RESOURCE_SCENE := preload("res://scenes/economy/resource_node.tscn")
@@ -51,6 +54,8 @@ const DRAG_THRESHOLD := 6.0
 
 ## Server only: peer id -> team slot.
 var _teams: Dictionary[int, int] = {}
+## Server only: troop -> the horse it is walking to, to mount it.
+var _mounting: Dictionary = {}
 ## Server only: peer id -> amount per ResourceNode.Type.
 var _stock: Dictionary[int, PackedInt32Array] = {}
 var _drag_start := Vector2.ZERO
@@ -307,6 +312,10 @@ func _order(point: Vector2) -> void:
 	if enemy:
 		request_attack.rpc_id(1, names, enemy.name)
 		return
+	var horse := _own_horse_at(point)
+	if horse:
+		request_mount.rpc_id(1, names, horse.name)
+		return
 	var building := _building_at(point)
 	if building:
 		request_building_order.rpc_id(1, names, building.name, point)
@@ -338,6 +347,13 @@ func _building_at(point: Vector2) -> Building:
 		var rect := Rect2(building.position, Vector2(building.size_cells) * NavGrid.CELL)
 		if rect.has_point(point):
 			return building
+	return null
+
+
+func _own_horse_at(point: Vector2) -> Horse:
+	for unit: Unit in units.get_children():
+		if unit is Horse and unit.is_mine() and unit.position.distance_to(point) <= CLICK_RADIUS:
+			return unit
 	return null
 
 
@@ -383,7 +399,59 @@ func _owned_units(unit_names: PackedStringArray) -> Array[Unit]:
 		var unit := units.get_node_or_null(NodePath(unit_name)) as Unit
 		if unit and unit.owner_peer == sender and not unit.is_queued_for_deletion():
 			owned.append(unit)
+			_mounting.erase(unit)  # Any new order cancels a pending mount.
 	return owned
+
+
+## Runs on the server. Right click on one of our horses: the first selected
+## troop on foot walks to it and mounts it; the rest just walk there.
+@rpc("any_peer", "call_local", "reliable")
+func request_mount(unit_names: PackedStringArray, horse_name: String) -> void:
+	if not multiplayer.is_server():
+		return
+	var horse := units.get_node_or_null(NodePath(horse_name)) as Horse
+	var owned := _owned_units(unit_names)
+	if horse == null or owned.is_empty() or horse.owner_peer != owned[0].owner_peer:
+		return
+	var rider: Unit = null
+	for unit in owned:
+		if rider == null and unit.can_equip() and not unit.mounted and horse not in _mounting.values():
+			rider = unit
+			_mounting[unit] = horse
+		unit.command_move(horse.position)
+
+
+## Server only: mount the troops that reached their horse.
+func _physics_process(_delta: float) -> void:
+	if _mounting.is_empty() or not multiplayer.has_multiplayer_peer() or not multiplayer.is_server():
+		return
+	for troop in _mounting.keys():  # Untyped: entries may have been freed.
+		var horse = _mounting[troop]
+		if not is_instance_valid(troop) or not is_instance_valid(horse) \
+				or troop.is_queued_for_deletion() or horse.is_queued_for_deletion():
+			_mounting.erase(troop)
+		elif troop.position.distance_to(horse.position) <= MOUNT_REACH:
+			_mounting.erase(troop)
+			troop.position = horse.position
+			troop.mounted = true
+			horse.queue_free()
+
+
+## Server only: a finished stable breeds a horse every BREED_TIME seconds
+## while fewer than MAX_HORSES of its horses are riderless.
+func _run_stable(stable: Stable) -> void:
+	while is_inside_tree():
+		await get_tree().create_timer(Stable.BREED_TIME).timeout
+		if not is_instance_valid(stable) or not _teams.has(stable.owner_peer):
+			return
+		var riderless := 0
+		for unit in units.get_children():
+			if unit is Horse and unit.get_meta("home", null) == stable and not unit.is_queued_for_deletion():
+				riderless += 1
+		if riderless < Stable.MAX_HORSES:
+			var spot := stable.centre() + Vector2(randf_range(-10.0, 10.0), randf_range(-10.0, 10.0))
+			var horse := _spawn_unit(HORSE_SCENE, stable.owner_peer, stable.team, spot)
+			horse.set_meta("home", stable)
 
 
 ## Runs on the server. Workers harvest; other units just walk there.
@@ -510,5 +578,7 @@ func place_building(peer_id: int, type_id: int, origin: Vector2i) -> Building:
 		building.completed.connect(_on_storage_completed.bind(building))
 	elif building is Producer:
 		building.completed.connect(_on_producer_completed.bind(building))
+	elif building is Stable:
+		building.completed.connect(_run_stable.bind(building))
 	buildings.add_child(building, true)
 	return building

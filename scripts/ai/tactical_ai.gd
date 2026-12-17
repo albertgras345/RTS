@@ -117,7 +117,7 @@ static func _nearest_melee_threat(unit: Unit) -> Unit:
 	var best: Unit = null
 	var best_dist := KITE_DISTANCE
 	for other: Unit in unit.get_tree().get_nodes_in_group("units"):
-		if not unit.is_enemy_of(other) or other is Worker or other.is_ranged() \
+		if not unit.is_enemy_of(other) or other is Worker or other.damage() <= 0 or other.is_ranged() \
 				or other.is_queued_for_deletion():
 			continue
 		var dist := unit.position.distance_to(other.position)
