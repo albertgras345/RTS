@@ -15,7 +15,15 @@ const CART_SCENE := preload("res://scenes/units/cart.tscn")
 ## A finished storage gets its cart after this many seconds.
 const CART_DELAY := 2.0
 const RESOURCE_SCENE := preload("res://scenes/economy/resource_node.tscn")
-const SOLDIERS_PER_PLAYER := 3
+## Each player's starting troops: [weapon, armour, shield, cell from the
+## base centre]. A troop is defined by what it carries (see Equipment).
+const STARTING_TROOPS := [
+	[Equipment.Weapon.SWORD, Equipment.Armor.LEATHER, Equipment.Shield.ROUND, Vector2i(-1, -1)],
+	[Equipment.Weapon.SWORD, Equipment.Armor.LEATHER, Equipment.Shield.ROUND, Vector2i(0, -1)],
+	[Equipment.Weapon.SPEAR, Equipment.Armor.LEATHER, Equipment.Shield.ROUND, Vector2i(1, -1)],
+	[Equipment.Weapon.BOW, Equipment.Armor.LEATHER, Equipment.Shield.NONE, Vector2i(-1, -2)],
+	[Equipment.Weapon.BOW, Equipment.Armor.NONE, Equipment.Shield.NONE, Vector2i(1, -2)],
+]
 const WORKERS_PER_PLAYER := 8
 ## Resource clusters around each base, in cells from the base centre:
 ## [type, nodes]. Players start with no buildings and place their camps.
@@ -30,6 +38,8 @@ const SPAWN_CELLS: Array[Vector2i] = [
 	Vector2i(14, 11), Vector2i(65, 33), Vector2i(65, 11), Vector2i(14, 33),
 	Vector2i(40, 11), Vector2i(40, 33),
 ]
+## Owner id for the computer opponent. Real peer ids are always positive.
+const AI_PEER_ID := -1
 const CLICK_RADIUS := 16.0
 const DRAG_THRESHOLD := 6.0
 
@@ -88,6 +98,19 @@ func start_server() -> void:
 	_add_player(1)
 
 
+## Server only: adds a computer opponent (StrategicAI) with its own base and units.
+func add_ai_player() -> void:
+	if not multiplayer.is_server() or _teams.has(AI_PEER_ID):
+		return
+	_add_player(AI_PEER_ID)
+	var ai := StrategicAI.new()
+	ai.name = "AI"
+	ai.peer_id = AI_PEER_ID
+	ai.base_cell = SPAWN_CELLS[_teams[AI_PEER_ID] % SPAWN_CELLS.size()]
+	ai.game = self
+	add_child(ai)
+
+
 func _add_player(peer_id: int) -> void:
 	var team := _free_team()
 	_teams[peer_id] = team
@@ -103,17 +126,21 @@ func _add_player(peer_id: int) -> void:
 			node.position = NavGrid.centre_of(base + offset)
 			resources.add_child(node, true)
 
-	# Soldiers and workers start in the middle of the base.
-	for i in SOLDIERS_PER_PLAYER:
-		_spawn_unit(UNIT_SCENE, peer_id, team, NavGrid.centre_of(base + Vector2i(i - 1, -1)))
+	# Troops and workers start in the middle of the base.
+	for loadout: Array in STARTING_TROOPS:
+		_spawn_unit(UNIT_SCENE, peer_id, team, NavGrid.centre_of(base + loadout[3]), loadout)
 	for i in WORKERS_PER_PLAYER:
 		var cell := base + Vector2i(i - WORKERS_PER_PLAYER / 2, 1)
 		_spawn_unit(WORKER_SCENE, peer_id, team, NavGrid.centre_of(cell))
 	_send_stock(peer_id)
 
 
-func _spawn_unit(scene: PackedScene, peer_id: int, team: int, pos: Vector2) -> Unit:
+## `loadout` ([weapon, armour, shield, ...]) equips a troop before it spawns,
+## so clients get it with the spawn.
+func _spawn_unit(scene: PackedScene, peer_id: int, team: int, pos: Vector2, loadout: Array = []) -> Unit:
 	var unit: Unit = scene.instantiate()
+	if not loadout.is_empty():
+		unit.equip(loadout[0], loadout[1], loadout[2])
 	unit.owner_peer = peer_id
 	unit.team = team
 	unit.hp = unit.max_hp()
@@ -132,6 +159,8 @@ func add_stock(peer_id: int, type: ResourceNode.Type, amount: int) -> void:
 
 
 func _send_stock(peer_id: int) -> void:
+	if peer_id < 0:
+		return  # The AI has no screen to show it on.
 	_receive_stock.rpc_id(peer_id, _stock[peer_id])
 
 
@@ -325,12 +354,10 @@ func request_move(unit_names: PackedStringArray, point: Vector2) -> void:
 	if not multiplayer.is_server():
 		return
 	var ordered := _owned_units(unit_names)
-	# Simple grid formation around the clicked point.
-	var columns := ceili(sqrt(ordered.size()))
-	for i in ordered.size():
-		var offset := Vector2(i % columns, i / columns) * 30.0
-		offset -= Vector2(columns - 1, (ordered.size() - 1) / columns) * 15.0
-		ordered[i].command_move(point + offset)
+	# A slot on a wall just ends the unit's path at the closest cell it can reach.
+	var slots := Formation.plan(ordered, point)
+	for unit in ordered:
+		unit.command_move(slots[unit])
 
 
 ## Runs on the server. Only the sender's own units, only against an enemy.
@@ -435,13 +462,23 @@ func request_place(type_id: int, origin: Vector2i, unit_names: PackedStringArray
 	var sender := multiplayer.get_remote_sender_id()
 	if sender == 0:
 		sender = 1
-	if not _teams.has(sender) or not can_place(type_id, origin):
+	var building := place_building(sender, type_id, origin)
+	if building == null:
 		return
-	var building := BuildingTypes.instantiate(type_id, origin, sender, _teams[sender])
+	for unit in _owned_units(unit_names):
+		if unit is Worker:
+			(unit as Worker).command_build(building)
+
+
+## Server only: places a blueprint of `type_id` for `peer_id` with its
+## top-left at `origin`, or returns null if it doesn't fit. Used by
+## request_place and by the StrategicAI.
+func place_building(peer_id: int, type_id: int, origin: Vector2i) -> Building:
+	if not _teams.has(peer_id) or not can_place(type_id, origin):
+		return null
+	var building := BuildingTypes.instantiate(type_id, origin, peer_id, _teams[peer_id])
 	if building is Storage:
 		(building as Storage).received.connect(add_stock)
 		building.completed.connect(_on_storage_completed.bind(building))
 	buildings.add_child(building, true)
-	for unit in _owned_units(unit_names):
-		if unit is Worker:
-			(unit as Worker).command_build(building)
+	return building
