@@ -5,8 +5,22 @@ extends Node2D
 ##   client input -> rpc request_move() to the server -> server validates and
 ##   moves its units -> MultiplayerSynchronizer sends positions to everyone.
 
+signal stock_changed(stock: PackedInt32Array)
+
 const UNIT_SCENE := preload("res://scenes/units/unit.tscn")
-const UNITS_PER_PLAYER := 5
+const WORKER_SCENE := preload("res://scenes/units/worker.tscn")
+const RESOURCE_SCENE := preload("res://scenes/economy/resource_node.tscn")
+const STOCKPILE_SCENE := preload("res://scenes/buildings/stockpile.tscn")
+const SOLDIERS_PER_PLAYER := 3
+const WORKERS_PER_PLAYER := 4
+## Resource layout around each base: [type, offset from the base].
+const BASE_RESOURCES := [
+	[ResourceNode.Type.WOOD, Vector2(-110, -70)], [ResourceNode.Type.WOOD, Vector2(-80, -100)],
+	[ResourceNode.Type.WOOD, Vector2(-130, -30)], [ResourceNode.Type.WOOD, Vector2(-50, -120)],
+	[ResourceNode.Type.STONE, Vector2(120, -80)], [ResourceNode.Type.STONE, Vector2(150, -40)],
+	[ResourceNode.Type.FOOD, Vector2(-100, 90)], [ResourceNode.Type.FOOD, Vector2(-60, 115)],
+	[ResourceNode.Type.METAL, Vector2(130, 70)], [ResourceNode.Type.METAL, Vector2(160, 105)],
+]
 const SPAWN_POINTS: Array[Vector2] = [
 	Vector2(200, 200), Vector2(1080, 520), Vector2(1080, 200), Vector2(200, 520),
 	Vector2(640, 120), Vector2(640, 600), Vector2(120, 360), Vector2(1160, 360),
@@ -15,10 +29,14 @@ const CLICK_RADIUS := 16.0
 const DRAG_THRESHOLD := 6.0
 
 @onready var units: Node2D = $Units
+@onready var resources: Node2D = $Resources
+@onready var buildings: Node2D = $Buildings
 @onready var overlay: SelectionOverlay = $SelectionOverlay
 
 ## Server only: peer id -> team slot.
 var _teams: Dictionary[int, int] = {}
+## Server only: peer id -> amount per ResourceNode.Type.
+var _stock: Dictionary[int, PackedInt32Array] = {}
 var _drag_start := Vector2.ZERO
 var _dragging := false
 
@@ -33,20 +51,68 @@ func start_server() -> void:
 func _add_player(peer_id: int) -> void:
 	var team := _free_team()
 	_teams[peer_id] = team
+	var empty := PackedInt32Array()
+	empty.resize(ResourceNode.TYPE_NAMES.size())
+	_stock[peer_id] = empty
 	var base := SPAWN_POINTS[team % SPAWN_POINTS.size()]
-	for i in UNITS_PER_PLAYER:
-		var unit: Unit = UNIT_SCENE.instantiate()
-		unit.owner_peer = peer_id
-		unit.team = team
-		unit.position = base + Vector2((i % 3) * 32, (i / 3) * 32)
-		units.add_child(unit, true)
+
+	var stockpile: Stockpile = STOCKPILE_SCENE.instantiate()
+	stockpile.owner_peer = peer_id
+	stockpile.team = team
+	stockpile.position = base
+	buildings.add_child(stockpile, true)
+
+	for entry: Array in BASE_RESOURCES:
+		var node: ResourceNode = RESOURCE_SCENE.instantiate()
+		node.type = entry[0]
+		node.position = base + entry[1]
+		resources.add_child(node, true)
+
+	for i in SOLDIERS_PER_PLAYER:
+		_spawn_unit(UNIT_SCENE, peer_id, team, base + Vector2(50 + i * 28, 50))
+	for i in WORKERS_PER_PLAYER:
+		var worker: Worker = _spawn_unit(WORKER_SCENE, peer_id, team, base + Vector2(-40 + i * 24, 45))
+		worker.deposited.connect(_on_deposited)
+	_send_stock(peer_id)
+
+
+func _spawn_unit(scene: PackedScene, peer_id: int, team: int, pos: Vector2) -> Unit:
+	var unit: Unit = scene.instantiate()
+	unit.owner_peer = peer_id
+	unit.team = team
+	unit.hp = unit.max_hp()
+	unit.position = pos
+	units.add_child(unit, true)
+	return unit
+
+
+## Server only.
+func _on_deposited(peer_id: int, type: ResourceNode.Type, amount: int) -> void:
+	if not _stock.has(peer_id):
+		return
+	_stock[peer_id][type] += amount
+	_send_stock(peer_id)
+
+
+func _send_stock(peer_id: int) -> void:
+	_receive_stock.rpc_id(peer_id, _stock[peer_id])
+
+
+## Runs on the player whose stock changed (the host included).
+@rpc("authority", "call_local", "reliable")
+func _receive_stock(stock: PackedInt32Array) -> void:
+	stock_changed.emit(stock)
 
 
 func _remove_player(peer_id: int) -> void:
 	_teams.erase(peer_id)
+	_stock.erase(peer_id)
 	for unit: Unit in units.get_children():
 		if unit.owner_peer == peer_id:
 			unit.queue_free()
+	for stockpile: Stockpile in buildings.get_children():
+		if stockpile.owner_peer == peer_id:
+			stockpile.queue_free()
 
 
 func _free_team() -> int:
@@ -92,14 +158,21 @@ func _select(from: Vector2, to: Vector2, add: bool) -> void:
 			unit.selected = false
 
 
-## Right click: attack the enemy under the cursor, or move there.
+## Right click: attack the enemy under the cursor, gather the resource
+## under it, drop cargo at our stockpile, or just move there.
 func _order(point: Vector2) -> void:
 	var names := _selected_names()
 	if names.is_empty():
 		return
 	var enemy := _enemy_at(point)
+	var resource := _resource_at(point)
+	var stockpile := _own_stockpile_at(point)
 	if enemy:
 		request_attack.rpc_id(1, names, enemy.name)
+	elif resource:
+		request_gather.rpc_id(1, names, resource.name)
+	elif stockpile:
+		request_return_cargo.rpc_id(1, names)
 	else:
 		request_move.rpc_id(1, names, point)
 
@@ -110,6 +183,21 @@ func _selected_names() -> PackedStringArray:
 		if unit.selected and unit.is_mine():
 			names.append(unit.name)
 	return names
+
+
+func _resource_at(point: Vector2) -> ResourceNode:
+	for node: ResourceNode in resources.get_children():
+		if node.position.distance_to(point) <= node.radius():
+			return node
+	return null
+
+
+func _own_stockpile_at(point: Vector2) -> Stockpile:
+	for stockpile: Stockpile in buildings.get_children():
+		if stockpile.owner_peer == multiplayer.get_unique_id() \
+				and Rect2(stockpile.position - Stockpile.SIZE / 2.0, Stockpile.SIZE).has_point(point):
+			return stockpile
+	return null
 
 
 func _enemy_at(point: Vector2) -> Unit:
@@ -157,3 +245,28 @@ func _owned_units(unit_names: PackedStringArray) -> Array[Unit]:
 		if unit and unit.owner_peer == sender and not unit.is_queued_for_deletion():
 			owned.append(unit)
 	return owned
+
+
+## Runs on the server. Workers harvest; other units just walk there.
+@rpc("any_peer", "call_local", "reliable")
+func request_gather(unit_names: PackedStringArray, resource_name: String) -> void:
+	if not multiplayer.is_server():
+		return
+	var node := resources.get_node_or_null(NodePath(resource_name)) as ResourceNode
+	if node == null or node.is_depleted():
+		return
+	for unit in _owned_units(unit_names):
+		if unit is Worker:
+			(unit as Worker).command_gather(node)
+		else:
+			unit.command_move(node.position)
+
+
+## Runs on the server. Selected workers drop their load at the stockpile.
+@rpc("any_peer", "call_local", "reliable")
+func request_return_cargo(unit_names: PackedStringArray) -> void:
+	if not multiplayer.is_server():
+		return
+	for unit in _owned_units(unit_names):
+		if unit is Worker:
+			(unit as Worker).command_return_cargo()

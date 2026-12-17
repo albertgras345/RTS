@@ -73,7 +73,10 @@ func _physics_process(delta: float) -> void:
 
 	if not is_instance_valid(_attack_target) or _attack_target.is_queued_for_deletion():
 		_attack_target = null
-	if _attack_target == null and not _moving:
+	if _server_tick(delta):
+		_separate()
+		return
+	if _attack_target == null and not _moving and auto_aggro():
 		_attack_target = _find_enemy_in(AGGRO_RANGE)
 
 	if _attack_target:
@@ -109,8 +112,35 @@ func take_damage(amount: int, attacker: Unit) -> void:
 	if hp <= 0:
 		queue_free()  # MultiplayerSpawner removes it on every client.
 		return
-	if _attack_target == null and not _moving and is_instance_valid(attacker):
+	if retaliates() and _attack_target == null and not _moving and is_instance_valid(attacker):
 		_attack_target = attacker
+
+
+## Stats. Subclasses (e.g. Worker) override these.
+func max_hp() -> int:
+	return MAX_HP
+
+
+func damage() -> int:
+	return DAMAGE
+
+
+func auto_aggro() -> bool:
+	return true
+
+
+func retaliates() -> bool:
+	return true
+
+
+func radius() -> float:
+	return RADIUS
+
+
+## Hook for subclasses: run their own server logic for this frame.
+## Return true to skip the default move/attack behaviour.
+func _server_tick(_delta: float) -> bool:
+	return false
 
 
 func is_mine() -> bool:
@@ -124,7 +154,7 @@ func is_enemy_of(other: Unit) -> bool:
 func _strike(target: Unit) -> void:
 	_cooldown = ATTACK_COOLDOWN
 	_show_attack.rpc(target.position)
-	target.take_damage(DAMAGE, self)
+	target.take_damage(damage(), self)
 
 
 func _find_enemy_in(radius: float) -> Unit:
@@ -147,8 +177,9 @@ func _separate() -> void:
 			continue
 		var away := position - other.position
 		var dist := away.length()
-		if dist < RADIUS * 2.0 and dist > 0.01:
-			position += away / dist * (RADIUS * 2.0 - dist) * 0.5
+		var min_dist := radius() + other.radius()
+		if dist < min_dist and dist > 0.01:
+			position += away / dist * (min_dist - dist) * 0.5
 
 
 ## Visual only, sent by the server to everyone.
@@ -161,20 +192,27 @@ func _show_attack(target_position: Vector2) -> void:
 
 func _draw() -> void:
 	var colour := TEAM_COLOURS[team % TEAM_COLOURS.size()]
-	draw_circle(Vector2.ZERO, RADIUS, colour)
-	draw_arc(Vector2.ZERO, RADIUS, 0.0, TAU, 24, colour.darkened(0.5), 2.0)
+	var r := radius()
+	draw_circle(Vector2.ZERO, r, colour)
+	draw_arc(Vector2.ZERO, r, 0.0, TAU, 24, colour.darkened(0.5), 2.0)
 	if selected:
-		draw_arc(Vector2.ZERO, RADIUS + 5.0, 0.0, TAU, 32, Color.WHITE, 2.0)
-	if hp < MAX_HP or selected:
+		draw_arc(Vector2.ZERO, r + 5.0, 0.0, TAU, 32, Color.WHITE, 2.0)
+	_draw_extra()
+	if hp < max_hp() or selected:
 		_draw_health_bar()
 	if _flash_time > 0.0:
 		draw_line(Vector2.ZERO, to_local(_flash_to), Color(1, 0.95, 0.6), 2.0)
 
 
+## Hook for subclasses to draw on top of the body.
+func _draw_extra() -> void:
+	pass
+
+
 func _draw_health_bar() -> void:
-	var width := RADIUS * 2.4
-	var top_left := Vector2(-width / 2.0, -RADIUS - 10.0)
-	var ratio := clampf(float(hp) / MAX_HP, 0.0, 1.0)
+	var width := 28.0
+	var top_left := Vector2(-width / 2.0, -radius() - 10.0)
+	var ratio := clampf(float(hp) / max_hp(), 0.0, 1.0)
 	draw_rect(Rect2(top_left, Vector2(width, 4)), Color(0, 0, 0, 0.7))
 	var bar_colour := Color("6fcf5f") if ratio > 0.5 else (Color("e0c84f") if ratio > 0.25 else Color("e0604f"))
 	draw_rect(Rect2(top_left, Vector2(width * ratio, 4)), bar_colour)
