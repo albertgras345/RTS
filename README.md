@@ -41,5 +41,8 @@ The current build is a networked prototype. Each player starts with 8 workers an
 | Right click (inside your storage, or a camp for that resource) | Workers drop what they carry now, then stay idle |
 | Right click (a wall block of your unfinished or damaged building) | Workers build or repair it |
 | Build menu button (or Z, X, C, V, B with workers selected), then left click | Place a building (Shift+click to place more, right click or Esc to cancel) |
+| Left click one of your buildings | Select it |
+| C (building selected, unfinished) | Cancel it, even half built |
+| Hold Delete for 1 s (building selected, finished) | Demolish it (goods inside are lost; units it made stay) |
 | WASD / arrows | Pan camera |
 | Mouse wheel | Zoom |

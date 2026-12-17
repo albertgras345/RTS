@@ -44,6 +44,8 @@ const SPAWN_CELLS: Array[Vector2i] = [
 ## Owner id for the computer opponent. Real peer ids are always positive.
 const AI_PEER_ID := -1
 const CLICK_RADIUS := 16.0
+## Seconds Delete must be held to demolish a finished building.
+const DEMOLISH_HOLD := 1.0
 const DRAG_THRESHOLD := 6.0
 
 @onready var units: Node2D = $Units
@@ -64,6 +66,9 @@ var _camera_placed := false
 ## Local: BuildingTypes id being placed, or -1.
 var _placing := -1
 var _worker_selected := false
+## Local: the building this player has selected (one at a time), or null.
+var _selected_building: Building = null
+var _delete_held := 0.0
 
 
 func _ready() -> void:
@@ -72,7 +77,8 @@ func _ready() -> void:
 
 ## Checked every frame so the build menu also closes when the selected
 ## workers die.
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
+	_demolish_tick(delta)
 	var has_worker := false
 	for unit: Unit in units.get_children():
 		if unit is Worker and unit.selected and unit.is_mine():
@@ -202,6 +208,10 @@ func _unhandled_input(event: InputEvent) -> void:
 	if _placing != -1 and _placement_input(event):
 		get_viewport().set_input_as_handled()
 		return
+	if event is InputEventKey and event.pressed and not event.echo \
+			and (event as InputEventKey).physical_keycode == KEY_C and _cancel_selected_building():
+		get_viewport().set_input_as_handled()
+		return
 	if event is InputEventMouseButton:
 		var mb := event as InputEventMouseButton
 		if mb.button_index == MOUSE_BUTTON_LEFT:
@@ -291,6 +301,7 @@ func can_place(type_id: int, origin: Vector2i) -> bool:
 func _select(from: Vector2, to: Vector2, add: bool) -> void:
 	var rect := Rect2(from, Vector2.ZERO).expand(to)
 	var is_click := rect.size.length() < DRAG_THRESHOLD
+	var any_unit := false
 	for unit: Unit in units.get_children():
 		if not unit.is_mine():
 			continue
@@ -298,8 +309,75 @@ func _select(from: Vector2, to: Vector2, add: bool) -> void:
 				else rect.has_point(unit.position)
 		if hit:
 			unit.selected = true
+			any_unit = true
 		elif not add:
 			unit.selected = false
+	# A click on one of our buildings, with no unit under it, selects the
+	# building instead (for C / Delete).
+	var building := _building_at(to) if is_click and not any_unit and not add else null
+	if building and building.owner_peer != multiplayer.get_unique_id():
+		building = null
+	_set_selected_building(building)
+
+
+func _set_selected_building(building: Building) -> void:
+	if is_instance_valid(_selected_building):
+		_selected_building.selected = false
+		_selected_building.demolish_progress = 0.0
+	_selected_building = building
+	_delete_held = 0.0
+	if building:
+		building.selected = true
+
+
+# --- Cancelling and demolishing (local input, then a request) ---
+
+## C cancels the selected building while it is unfinished, even half built.
+## Delete held for DEMOLISH_HOLD seconds demolishes it once finished.
+func _demolish_tick(delta: float) -> void:
+	if not is_instance_valid(_selected_building) or _selected_building.is_queued_for_deletion():
+		_selected_building = null
+		return
+	if not _selected_building.is_complete or not Input.is_physical_key_pressed(KEY_DELETE):
+		if _delete_held > 0.0:
+			_delete_held = 0.0
+			_selected_building.demolish_progress = 0.0
+		return
+	_delete_held += delta
+	_selected_building.demolish_progress = clampf(_delete_held / DEMOLISH_HOLD, 0.0, 1.0)
+	if _delete_held >= DEMOLISH_HOLD:
+		request_remove.rpc_id(1, _selected_building.name)
+		_set_selected_building(null)
+
+
+func _cancel_selected_building() -> bool:
+	if not is_instance_valid(_selected_building) or _selected_building.is_complete:
+		return false
+	request_remove.rpc_id(1, _selected_building.name)
+	_set_selected_building(null)
+	return true
+
+
+## Runs on the server. Removes one of the sender's buildings: an unfinished
+## one at any stage (cancel), or a finished one (demolish). Goods held in
+## it are lost; units it made stay. Its blocks free their cells on exit.
+@rpc("any_peer", "call_local", "reliable")
+func request_remove(building_name: String) -> void:
+	if not multiplayer.is_server():
+		return
+	var sender := multiplayer.get_remote_sender_id()
+	if sender == 0:
+		sender = 1
+	var building := buildings.get_node_or_null(NodePath(building_name)) as Building
+	if building == null or building.owner_peer != sender or building.is_queued_for_deletion():
+		return
+	if building is Storage and building.is_complete and _stock.has(sender):
+		# What it held no longer counts as spendable stock.
+		var stored := (building as Storage).stored
+		for type in stored.size():
+			_stock[sender][type] = maxi(_stock[sender][type] - stored[type], 0)
+		_send_stock(sender)
+	building.queue_free()
 
 
 ## Right click: attack the enemy unit or enemy wall/door under the cursor,
