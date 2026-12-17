@@ -75,7 +75,6 @@ func _physics_process(delta: float) -> void:
 		return
 	_cooldown = maxf(_cooldown - delta, 0.0)
 	_repath_timer = maxf(_repath_timer - delta, 0.0)
-	var before := position
 
 	if not is_instance_valid(_attack_target) or _attack_target.is_queued_for_deletion():
 		_attack_target = null
@@ -83,7 +82,7 @@ func _physics_process(delta: float) -> void:
 		_attack_building = null
 		_attack_block = -1
 	if _server_tick(delta):
-		_separate(before)
+		_separate()
 		return
 	if _attack_target == null and _attack_building == null and not _moving and auto_aggro():
 		_attack_target = _find_enemy_in(AGGRO_RANGE)
@@ -97,7 +96,7 @@ func _physics_process(delta: float) -> void:
 		if _walk_to(_path_goal, ARRIVE_DISTANCE, delta):
 			_moving = false
 
-	_separate(before)
+	_separate()
 
 
 ## Server only: walk to a point, ignoring enemies on the way.
@@ -245,8 +244,10 @@ func _find_enemy_in(radius: float) -> Unit:
 
 
 ## Push apart from overlapping units so groups don't stack on one point.
-## Never pushes a unit into a cell it can't walk on.
-func _separate(before: Vector2) -> void:
+## Never pushes a unit into a cell it can't walk on (only the push is
+## undone, not the unit's own movement this frame).
+func _separate() -> void:
+	var before := position
 	for other: Unit in get_tree().get_nodes_in_group("units"):
 		if other == self:
 			continue

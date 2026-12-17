@@ -6,6 +6,16 @@ Living document: the decisions so far. Update it when you decide something.
 
 Realistic medieval. No magic or fantasy creatures. Placeholder art is drawn in code until sprites exist.
 
+## Construction
+
+- Build menu at the bottom: lumber camp, quarry, mine, food gatherer, storage. **Everything is free for now.**
+- Buildings are prefabs (a fixed shape of blocks per type) placed pick-and-place on the grid. The ghost is green if it fits: inside the map, one free cell from other buildings, no resource inside.
+- Placing creates a **blueprint**. Workers selected when you place it (or sent with right-click) build it **block by block** (0.5 s per block for one worker). Each block fills up and becomes solid when done, and anyone standing in it is moved out. The same order repairs damaged or broken blocks.
+- When a camp is finished, the workers who built it start gathering that camp's resource.
+- **Forced drop-off:** right-click inside your storage or a camp for that resource with workers selected. They drop what they carry, even a partial load, and then stand idle. (Clicking a wall block of your own building means build/repair.)
+- A building only works once every block has stood (camps take goods, storage will spawn its cart).
+- **Players start with no buildings**, only 8 workers and 3 soldiers next to their resource clusters.
+
 ## Buildings
 
 Buildings are **walled enclosures**, not solid blocks: a rectangle of wall blocks with one **door** (bottom wall, centre). *Implemented for the camp.*
@@ -17,7 +27,7 @@ Buildings are **walled enclosures**, not solid blocks: a rectangle of wall block
 
 ## Economy (logistics chain)
 
-1. **Workers** gather from resource nodes (trees -> wood, rocks -> stone, berry bushes -> food, veins -> metal), carry up to 10 units at a time and drop them **inside** the nearest own camp **for that resource**: lumber camp (wood), quarry (stone), mine (metal), food gatherer (food). Each base starts with one of each next to its resource cluster. Goods stay in the camp. *Implemented.*
+1. **Workers** gather from resource nodes (trees -> wood, rocks -> stone, berry bushes -> food, veins -> metal), carry up to 10 units at a time and drop them **inside** the nearest own camp **for that resource**: lumber camp (wood), quarry (stone), mine (metal), food gatherer (food). Players build them next to the resource clusters. Goods stay in the camp. *Implemented.*
 2. **Storage + cart** (next PR): building a storage spawns a **cart** in its centre after 2 s. The cart loops on its own: own camps -> storage. You can order a **priority pickup** from any camp, own or enemy (stealing), after which it returns to its loop. Resources only count as spendable once they are in the storage.
 3. From the warehouse, goods go to **production buildings**: crafting, troop production, refining (e.g. metal ore -> iron). *Later.*
 
