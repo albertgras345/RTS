@@ -30,10 +30,10 @@ const RESOURCE_SCENE := preload("res://scenes/economy/resource_node.tscn")
 ## Each player's starting troops: [weapon, armour, shield, cell from the
 ## base centre]. A troop is defined by what it carries (see Equipment).
 const STARTING_TROOPS := [
-	[Equipment.Weapon.SWORD, Equipment.Armor.LEATHER, Equipment.Shield.ROUND, Vector2i(-1, -1)],
-	[Equipment.Weapon.SWORD, Equipment.Armor.LEATHER, Equipment.Shield.ROUND, Vector2i(0, -1)],
-	[Equipment.Weapon.SPEAR, Equipment.Armor.LEATHER, Equipment.Shield.ROUND, Vector2i(1, -1)],
-	[Equipment.Weapon.BOW, Equipment.Armor.LEATHER, Equipment.Shield.NONE, Vector2i(-1, -2)],
+	[Equipment.Weapon.SWORD, Equipment.Armor.HARDENED_LEATHER, Equipment.Shield.ROUND, Vector2i(-1, -1)],
+	[Equipment.Weapon.SWORD, Equipment.Armor.HARDENED_LEATHER, Equipment.Shield.ROUND, Vector2i(0, -1)],
+	[Equipment.Weapon.SPEAR, Equipment.Armor.HARDENED_LEATHER, Equipment.Shield.ROUND, Vector2i(1, -1)],
+	[Equipment.Weapon.BOW, Equipment.Armor.HARDENED_LEATHER, Equipment.Shield.NONE, Vector2i(-1, -2)],
 	[Equipment.Weapon.BOW, Equipment.Armor.NONE, Equipment.Shield.NONE, Vector2i(1, -2)],
 ]
 const WORKERS_PER_PLAYER := 8

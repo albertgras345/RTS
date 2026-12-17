@@ -51,25 +51,25 @@ func _initialize() -> void:
 
 	# A and B: enemies are unarmed and have no armour so they don't matter as
 	# fighters; only who gets hit first is checked.
-	_spawn(1, ORIGIN_A, W.SWORD, A.LEATHER, S.ROUND)
+	_spawn(1, ORIGIN_A, W.SWORD, A.HARDENED_LEATHER, S.ROUND)
 	_a_healthy = _spawn(2, ORIGIN_A + Vector2(60, 0), W.NONE, A.NONE, S.NONE)
 	_a_wounded = _spawn(2, ORIGIN_A + Vector2(0, 90), W.NONE, A.NONE, S.NONE)
 	_a_wounded.hp = 10
 
-	var b_unit := _spawn(1, ORIGIN_B, W.SWORD, A.LEATHER, S.ROUND)
+	var b_unit := _spawn(1, ORIGIN_B, W.SWORD, A.HARDENED_LEATHER, S.ROUND)
 	_b_healthy = _spawn(2, ORIGIN_B + Vector2(60, 0), W.NONE, A.NONE, S.NONE)
 	_b_wounded = _spawn(2, ORIGIN_B + Vector2(0, 90), W.NONE, A.NONE, S.NONE)
 	_b_wounded.hp = 10
 	b_unit.command_attack(_b_healthy)
 
-	_c_bowman = _spawn(1, ORIGIN_C, W.BOW, A.LEATHER, S.NONE)
+	_c_bowman = _spawn(1, ORIGIN_C, W.BOW, A.HARDENED_LEATHER, S.NONE)
 	_c_start = _c_bowman.position
-	_c_swordsman = _spawn(2, ORIGIN_C + Vector2(110, 0), W.SWORD, A.LEATHER, S.NONE)
+	_c_swordsman = _spawn(2, ORIGIN_C + Vector2(110, 0), W.SWORD, A.HARDENED_LEATHER, S.NONE)
 
 	_d_target = _spawn(2, ORIGIN_D + Vector2(200, 0), W.NONE, A.MAIL, S.ROUND)
 	_d_target.hp = 1000000  # Must outlive the test.
 	for i in 4:
-		_d_attackers.append(_spawn(1, ORIGIN_D + Vector2(0, -45 + i * 30), W.SWORD, A.LEATHER, S.ROUND))
+		_d_attackers.append(_spawn(1, ORIGIN_D + Vector2(0, -45 + i * 30), W.SWORD, A.HARDENED_LEATHER, S.ROUND))
 
 
 func _spawn(peer: int, pos: Vector2, weapon: Equipment.Weapon, armor: Equipment.Armor,

@@ -23,7 +23,7 @@ func _initialize() -> void:
 	for i in 2:
 		# Troops with a bow, standing ahead of the swordsmen.
 		var archer: Unit = UNIT_SCENE.instantiate()
-		archer.equip(Equipment.Weapon.BOW, Equipment.Armor.LEATHER, Equipment.Shield.NONE)
+		archer.equip(Equipment.Weapon.BOW, Equipment.Armor.HARDENED_LEATHER, Equipment.Shield.NONE)
 		archers.append(_spawn(archer, Vector2(30, i * 30)))
 	workers.append(_spawn(WORKER_SCENE.instantiate(), Vector2(60, 0)))
 

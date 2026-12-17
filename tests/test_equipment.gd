@@ -3,8 +3,9 @@ extends SceneTree
 ## Run: godot --headless --path . -s tests/test_equipment.gd
 ## Exits with code 0 if every check passes, 1 otherwise.
 ##
-## Rules: stats follow the equipment, armour and shields cut damage, a bow
-## can't be used with a shield, workers can't be equipped.
+## Rules: stats follow the equipment, armour cuts damage by damage type and
+## shields cut it too, stiff armour slows attacks and heavy armour walking,
+## a bow can't be used with a shield, workers can't be equipped.
 ## A: a troop with a bow shoots an enemy worker from range without walking up.
 ## B: a bowman lands the first arrow on a charging swordsman before melee range.
 
@@ -37,12 +38,12 @@ func _initialize() -> void:
 	root.add_child(_world)
 	_check_rules()
 
-	_bow_a = _spawn_troop(1, Vector2.ZERO, W.BOW, A.LEATHER, S.NONE)
+	_bow_a = _spawn_troop(1, Vector2.ZERO, W.BOW, A.HARDENED_LEATHER, S.NONE)
 	_bow_a_start = _bow_a.position
 	_worker = _spawn(WORKER_SCENE.instantiate(), 2, Vector2(150, 0))
 
-	_bow_b = _spawn_troop(1, B_ORIGIN, W.BOW, A.LEATHER, S.NONE)
-	_swordsman = _spawn_troop(2, B_ORIGIN + Vector2(200, 0), W.SWORD, A.LEATHER, S.ROUND)
+	_bow_b = _spawn_troop(1, B_ORIGIN, W.BOW, A.HARDENED_LEATHER, S.NONE)
+	_swordsman = _spawn_troop(2, B_ORIGIN + Vector2(200, 0), W.SWORD, A.HARDENED_LEATHER, S.ROUND)
 
 
 func _check_rules() -> void:
@@ -51,13 +52,13 @@ func _check_rules() -> void:
 	_check(not bowman.equip(W.BOW, A.NONE, S.ROUND), "a bow and a shield can't go together")
 	_check(bowman.shield == S.NONE, "a refused loadout changes nothing")
 
-	var light := _spawn_troop(1, RULES_ORIGIN + Vector2(0, 100), W.SWORD, A.LEATHER, S.NONE)
+	var light := _spawn_troop(1, RULES_ORIGIN + Vector2(0, 100), W.SWORD, A.HARDENED_LEATHER, S.NONE)
 	var heavy := _spawn_troop(1, RULES_ORIGIN + Vector2(0, 200), W.SWORD, A.MAIL, S.ROUND)
 	_check(heavy.speed() < light.speed(), "mail and a shield slow a troop down")
 
 	var swordsman := _spawn_troop(2, RULES_ORIGIN + Vector2(0, 300), W.SWORD, A.NONE, S.NONE)
 	heavy.take_damage(swordsman.damage(), swordsman)
-	_check(heavy.hp == Unit.MAX_HP - (10 - 5), "mail + shield take 5 off a sword hit (hp %d)" % heavy.hp)
+	_check(heavy.hp == Unit.MAX_HP - 2, "mail (7 cutting) + shield (1) take 8 off a sword hit (hp %d)" % heavy.hp)
 	var naked := _spawn_troop(1, RULES_ORIGIN + Vector2(0, 400), W.NONE, A.NONE, S.NONE)
 	naked.take_damage(bowman.damage(), bowman)
 	_check(naked.hp == Unit.MAX_HP - 7, "an arrow does full damage without armour (hp %d)" % naked.hp)
@@ -65,11 +66,34 @@ func _check_rules() -> void:
 	shielded.take_damage(bowman.damage(), bowman)
 	_check(shielded.hp == Unit.MAX_HP - 3, "a shield stops most of an arrow (hp %d)" % shielded.hp)
 
+	# Damage types: mail is good against cuts, poor against thrusts.
+	var spearman := _spawn_troop(2, RULES_ORIGIN + Vector2(0, 700), W.SPEAR, A.NONE, S.NONE)
+	var mailed := _spawn_troop(1, RULES_ORIGIN + Vector2(0, 800), W.NONE, A.MAIL, S.NONE)
+	mailed.take_damage(spearman.damage(), spearman)
+	_check(mailed.hp == Unit.MAX_HP - 8, "mail takes 3.5 off a spear thrust: 8.5, rounded down first (hp %d)" % mailed.hp)
+	mailed.take_damage(spearman.damage(), spearman)
+	_check(mailed.hp == Unit.MAX_HP - 17, "the half point carries over: two thrusts = 17 (hp %d)" % mailed.hp)
+	var plated := _spawn_troop(1, RULES_ORIGIN + Vector2(0, 900), W.SWORD, A.FULL_PLATE, S.NONE)
+	plated.take_damage(naked.damage(), naked)
+	_check(plated.hp == Unit.MAX_HP - 1, "a hit always does at least 1 (fists on full plate, hp %d)" % plated.hp)
+	plated.take_damage(swordsman.damage(), swordsman)
+	_check(plated.hp == Unit.MAX_HP - 2, "full plate stops a sword cut down to 1 (hp %d)" % plated.hp)
+
+	# Maneuverability slows attacks, weight slows walking.
+	_check(is_equal_approx(plated.attack_cooldown(), 0.8 / 0.7), "full plate (70) attacks at 70%% speed (%.3f s)" % plated.attack_cooldown())
+	_check(is_equal_approx(light.attack_cooldown(), 0.8), "hardened leather (100) doesn't slow attacks")
+	_check(is_equal_approx(plated.speed(), Unit.SPEED - 32.0), "full plate (weight 32) walks 32 px/s slower")
+	for armor in Equipment.Armor.values():
+		_check(Equipment.ARMOR_STATS[armor]["protection"].size() == Equipment.DamageType.size(),
+				"%s has a protection per damage type" % Equipment.ARMOR_NAMES[armor])
+	_check(Equipment.ARMOR_NAMES.size() == Equipment.Armor.size() and Equipment.ARMOR_STATS.size() == Equipment.Armor.size(),
+			"every armour has a name and stats")
+
 	var worker: Worker = _spawn(WORKER_SCENE.instantiate(), 1, RULES_ORIGIN + Vector2(0, 600))
-	_check(not worker.equip(W.SWORD, A.LEATHER, S.NONE), "workers can't be equipped")
+	_check(not worker.equip(W.SWORD, A.HARDENED_LEATHER, S.NONE), "workers can't be equipped")
 	_check(worker.weapon == W.NONE, "workers carry no weapon")
 
-	for unit: Unit in [bowman, light, heavy, swordsman, naked, shielded, worker]:
+	for unit: Unit in [bowman, light, heavy, swordsman, naked, shielded, spearman, mailed, plated, worker]:
 		unit.free()
 
 
