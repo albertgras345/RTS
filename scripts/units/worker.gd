@@ -1,8 +1,11 @@
 class_name Worker
 extends Unit
-## Gathers from a ResourceNode, carries up to CAPACITY, walks it to the
-## nearest own Stockpile and goes back for more. Weak in a fight and never
-## starts one. All of the job logic runs on the server.
+## Gathers from a ResourceNode, carries up to CAPACITY, walks it into the
+## nearest own Camp that takes that resource and goes back for more. Builds
+## and repairs; after finishing a camp it starts gathering that camp's
+## resource. Can be sent to drop a partial load in a camp or storage, then
+## stays idle. Weak in a fight and never starts one. All of the job logic
+## runs on the server.
 
 signal deposited(peer_id: int, type: ResourceNode.Type, amount: int)
 
@@ -15,8 +18,13 @@ const GATHER_INTERVAL := 0.5
 const GATHER_REACH := 10.0
 ## When a resource runs out, look for another of the same type this close.
 const SEARCH_RADIUS := 400.0
+## Seconds one worker needs to build a block from nothing (repairs take
+## the same fraction of this as the hp missing).
+const BLOCK_BUILD_TIME := 0.5
+## Workers build a block from the next cell, not from inside it.
+const BUILD_REACH := 30.0
 
-enum Job { NONE, TO_RESOURCE, GATHERING, TO_STOCKPILE }
+enum Job { NONE, TO_RESOURCE, GATHERING, TO_CAMP, BUILDING, DROP_OFF }
 
 ## Replicated so every peer can draw what the worker carries.
 @export var carried_type: ResourceNode.Type = ResourceNode.Type.WOOD:
@@ -33,15 +41,13 @@ var _resource: ResourceNode = null
 var _resource_type := ResourceNode.Type.WOOD
 var _resource_spot := Vector2.ZERO
 var _gather_timer := 0.0
+var _site: Building = null
+var _site_block := -1
+var _build_carry := 0.0
+var _drop_at: Building = null
 
 
-func _init() -> void:
-	# Workers are not troops: they never carry equipment.
-	weapon = Equipment.Weapon.NONE
-	armor = Equipment.Armor.NONE
-	shield = Equipment.Shield.NONE
-
-
+## Workers are not troops: they never carry equipment.
 func can_equip() -> bool:
 	return false
 
@@ -74,6 +80,11 @@ func is_idle() -> bool:
 	return super() and _job == Job.NONE
 
 
+## Server only: the building this worker is building or repairing, or null.
+func building_site() -> Building:
+	return _site if _job == Job.BUILDING and is_instance_valid(_site) else null
+
+
 func command_move(point: Vector2) -> void:
 	_job = Job.NONE
 	super(point)
@@ -91,23 +102,43 @@ func command_gather(resource: ResourceNode) -> void:
 	if carried_amount > 0 and carried_type != resource.type:
 		carried_amount = 0  # Drops the other load, like most RTS games.
 	_set_resource(resource)
-	_job = Job.TO_RESOURCE if carried_amount < CAPACITY else Job.TO_STOCKPILE
+	_job = Job.TO_RESOURCE if carried_amount < CAPACITY else Job.TO_CAMP
 
 
-## Server only: take the current load to the stockpile now.
-func command_return_cargo() -> void:
+## Server only: build (or repair) this building of ours until it's done.
+func command_build(site: Building) -> void:
+	command_move(position)
+	_moving = false
+	_site = site
+	_site_block = -1
+	_job = Job.BUILDING
+
+
+## Server only: carry what we hold into this camp or storage right now,
+## even if not full, and then stand idle.
+func command_drop_off(building: Building) -> void:
 	if carried_amount == 0:
 		return
 	command_move(position)
 	_moving = false
-	_job = Job.TO_STOCKPILE
+	_drop_at = building
+	_job = Job.DROP_OFF
+
+
+## True if this worker could drop its load in `building` now.
+func can_drop_in(building: Building) -> bool:
+	if carried_amount == 0 or not building.is_complete or building.owner_peer != owner_peer:
+		return false
+	if building is Storage:
+		return true
+	return building is Camp and (building as Camp).accepts_type(carried_type)
 
 
 func _server_tick(delta: float) -> bool:
 	match _job:
 		Job.TO_RESOURCE:
 			if not _resource_ok() and not _find_new_resource():
-				_job = Job.TO_STOCKPILE if carried_amount > 0 else Job.NONE
+				_job = Job.TO_CAMP if carried_amount > 0 else Job.NONE
 				return true
 			if _walk_to(_resource.position, _resource.radius() + radius() + GATHER_REACH, delta):
 				_job = Job.GATHERING
@@ -122,29 +153,79 @@ func _server_tick(delta: float) -> bool:
 				carried_type = _resource.type
 				carried_amount += _resource.take(1)
 				if carried_amount >= CAPACITY or _resource.is_depleted():
-					_job = Job.TO_STOCKPILE
-		Job.TO_STOCKPILE:
-			var stockpile := _nearest_stockpile()
-			if stockpile == null:
+					_job = Job.TO_CAMP
+		Job.BUILDING:
+			_build_tick(delta)
+		Job.DROP_OFF:
+			_drop_off_tick(delta)
+		Job.TO_CAMP:
+			var camp := _nearest_camp()
+			if camp == null:
 				_job = Job.NONE
 				return true
-			if stockpile.is_in_reach(position):
+			if camp.interior_rect().has_point(position):
+				camp.store(carried_type, carried_amount)
 				deposited.emit(owner_peer, carried_type, carried_amount)
 				carried_amount = 0
 				_job = Job.TO_RESOURCE
 			else:
-				_walk_to(stockpile.position, 0.0, delta)
+				_walk_to(camp.centre(), 0.0, delta)
 		_:
 			return false
 	return true
 
 
-## Moves towards `point`; returns true once within `stop_distance`.
-func _walk_to(point: Vector2, stop_distance: float, delta: float) -> bool:
-	if position.distance_to(point) <= stop_distance:
-		return true
-	_go_towards(point, delta)
-	return position.distance_to(point) <= stop_distance
+func _build_tick(delta: float) -> void:
+	if not is_instance_valid(_site) or _site.is_queued_for_deletion():
+		_job = Job.NONE
+		return
+	if _site_block == -1 or (_site.is_block_standing(_site_block)
+			and _site.block_hp[_site_block] >= _site.max_hp_of(_site_block)):
+		_site_block = _site.next_block_to_work(position)
+		if _site_block == -1:
+			_finish_building()
+			return
+	var target := _site.block_centre(_site_block)
+	if not _walk_to(target, BUILD_REACH, delta) or position.distance_to(target) > BUILD_REACH * 1.5:
+		return
+	# Whole hp points only; keep the fraction for the next frame.
+	_build_carry += _site.max_hp_of(_site_block) * delta / BLOCK_BUILD_TIME
+	var amount := int(_build_carry)
+	_build_carry -= amount
+	if amount > 0 and _site.work_block(_site_block, amount):
+		_site_block = -1
+
+
+## The building is done. Builders of a camp go and gather its resource.
+func _finish_building() -> void:
+	var camp := _site as Camp
+	_site = null
+	_job = Job.NONE
+	if camp == null or not camp.is_complete or camp.accepts == Camp.ANY:
+		return
+	if carried_amount > 0 and carried_type != camp.accepts:
+		carried_amount = 0
+	_resource_type = camp.accepts as ResourceNode.Type
+	_resource_spot = camp.centre()
+	if _find_new_resource():
+		_job = Job.TO_RESOURCE if carried_amount < CAPACITY else Job.TO_CAMP
+
+
+func _drop_off_tick(delta: float) -> void:
+	if not is_instance_valid(_drop_at) or not can_drop_in(_drop_at):
+		_job = Job.NONE
+		return
+	if _drop_at.interior_rect().has_point(position):
+		if _drop_at is Storage:
+			(_drop_at as Storage).store(carried_type, carried_amount)
+		else:
+			(_drop_at as Camp).store(carried_type, carried_amount)
+		deposited.emit(owner_peer, carried_type, carried_amount)
+		carried_amount = 0
+		_drop_at = null
+		_job = Job.NONE  # Idle until given a new order.
+	elif _walk_to(_drop_at.centre(), 0.0, delta) and not _drop_at.interior_rect().has_point(position):
+		_job = Job.NONE  # Can't get in.
 
 
 func _set_resource(resource: ResourceNode) -> void:
@@ -172,15 +253,16 @@ func _find_new_resource() -> bool:
 	return best != null
 
 
-func _nearest_stockpile() -> Stockpile:
-	var best: Stockpile = null
+func _nearest_camp() -> Camp:
+	var best: Camp = null
 	var best_dist := INF
-	for stockpile: Stockpile in get_tree().get_nodes_in_group("stockpiles"):
-		if stockpile.owner_peer != owner_peer:
+	for camp: Camp in get_tree().get_nodes_in_group("camps"):
+		if camp.owner_peer != owner_peer or camp.is_queued_for_deletion() \
+				or not camp.is_complete or not camp.accepts_type(carried_type):
 			continue
-		var dist := position.distance_to(stockpile.position)
+		var dist := position.distance_to(camp.centre())
 		if dist < best_dist:
-			best = stockpile
+			best = camp
 			best_dist = dist
 	return best
 

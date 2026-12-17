@@ -27,6 +27,9 @@ properties/6/replication_mode = 2
 
 [node name="Unit" type="Node2D"]
 script = ExtResource("1_unit")
+weapon = 1
+armor = 1
+shield = 1
 
 [node name="Sync" type="MultiplayerSynchronizer" parent="."]
 replication_config = SubResource("SceneReplicationConfig_unit")

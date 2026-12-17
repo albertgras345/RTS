@@ -9,28 +9,32 @@ signal stock_changed(stock: PackedInt32Array)
 
 const UNIT_SCENE := preload("res://scenes/units/unit.tscn")
 const WORKER_SCENE := preload("res://scenes/units/worker.tscn")
+const CART_SCENE := preload("res://scenes/units/cart.tscn")
+## A finished storage gets its cart after this many seconds.
+const CART_DELAY := 2.0
 const RESOURCE_SCENE := preload("res://scenes/economy/resource_node.tscn")
-const STOCKPILE_SCENE := preload("res://scenes/buildings/stockpile.tscn")
-## Each player's starting troops: [weapon, armour, shield, offset from the base].
+## Each player's starting troops: [weapon, armour, shield, cell from the
+## base centre]. A troop is defined by what it carries (see Equipment).
 const STARTING_TROOPS := [
-	[Equipment.Weapon.SWORD, Equipment.Armor.LEATHER, Equipment.Shield.ROUND, Vector2(50, 50)],
-	[Equipment.Weapon.SWORD, Equipment.Armor.LEATHER, Equipment.Shield.ROUND, Vector2(78, 50)],
-	[Equipment.Weapon.SPEAR, Equipment.Armor.LEATHER, Equipment.Shield.ROUND, Vector2(106, 50)],
-	[Equipment.Weapon.BOW, Equipment.Armor.LEATHER, Equipment.Shield.NONE, Vector2(64, 78)],
-	[Equipment.Weapon.BOW, Equipment.Armor.NONE, Equipment.Shield.NONE, Vector2(92, 78)],
+	[Equipment.Weapon.SWORD, Equipment.Armor.LEATHER, Equipment.Shield.ROUND, Vector2i(-1, -1)],
+	[Equipment.Weapon.SWORD, Equipment.Armor.LEATHER, Equipment.Shield.ROUND, Vector2i(0, -1)],
+	[Equipment.Weapon.SPEAR, Equipment.Armor.LEATHER, Equipment.Shield.ROUND, Vector2i(1, -1)],
+	[Equipment.Weapon.BOW, Equipment.Armor.LEATHER, Equipment.Shield.NONE, Vector2i(-1, -2)],
+	[Equipment.Weapon.BOW, Equipment.Armor.NONE, Equipment.Shield.NONE, Vector2i(1, -2)],
 ]
-const WORKERS_PER_PLAYER := 4
-## Resource layout around each base: [type, offset from the base].
-const BASE_RESOURCES := [
-	[ResourceNode.Type.WOOD, Vector2(-110, -70)], [ResourceNode.Type.WOOD, Vector2(-80, -100)],
-	[ResourceNode.Type.WOOD, Vector2(-130, -30)], [ResourceNode.Type.WOOD, Vector2(-50, -120)],
-	[ResourceNode.Type.STONE, Vector2(120, -80)], [ResourceNode.Type.STONE, Vector2(150, -40)],
-	[ResourceNode.Type.FOOD, Vector2(-100, 90)], [ResourceNode.Type.FOOD, Vector2(-60, 115)],
-	[ResourceNode.Type.METAL, Vector2(130, 70)], [ResourceNode.Type.METAL, Vector2(160, 105)],
+const WORKERS_PER_PLAYER := 8
+## Resource clusters around each base, in cells from the base centre:
+## [type, nodes]. Players start with no buildings and place their camps.
+const BASE_LAYOUT := [
+	[ResourceNode.Type.WOOD, [Vector2i(-10, -8), Vector2i(-11, -5), Vector2i(-9, -10), Vector2i(-6, -10)]],
+	[ResourceNode.Type.STONE, [Vector2i(10, -8), Vector2i(10, -5)]],
+	[ResourceNode.Type.METAL, [Vector2i(10, 4), Vector2i(10, 7)]],
+	[ResourceNode.Type.FOOD, [Vector2i(-11, 4), Vector2i(-11, 7)]],
 ]
-const SPAWN_POINTS: Array[Vector2] = [
-	Vector2(200, 200), Vector2(1080, 520), Vector2(1080, 200), Vector2(200, 520),
-	Vector2(640, 120), Vector2(640, 600), Vector2(120, 360), Vector2(1160, 360),
+## Base centres in cells. The layout spans about 22 x 18 cells.
+const SPAWN_CELLS: Array[Vector2i] = [
+	Vector2i(14, 11), Vector2i(65, 33), Vector2i(65, 11), Vector2i(14, 33),
+	Vector2i(40, 11), Vector2i(40, 33),
 ]
 ## Owner id for the computer opponent. Real peer ids are always positive.
 const AI_PEER_ID := -1
@@ -41,6 +45,7 @@ const DRAG_THRESHOLD := 6.0
 @onready var resources: Node2D = $Resources
 @onready var buildings: Node2D = $Buildings
 @onready var overlay: SelectionOverlay = $SelectionOverlay
+@onready var camera: Camera2D = $Camera
 
 ## Server only: peer id -> team slot.
 var _teams: Dictionary[int, int] = {}
@@ -48,6 +53,24 @@ var _teams: Dictionary[int, int] = {}
 var _stock: Dictionary[int, PackedInt32Array] = {}
 var _drag_start := Vector2.ZERO
 var _dragging := false
+var _camera_placed := false
+## Local: BuildingTypes id being placed, or -1.
+var _placing := -1
+
+
+func _ready() -> void:
+	units.child_entered_tree.connect(_on_unit_added)
+
+
+## Centre the camera on our base the first time one of our units appears.
+func _on_unit_added(node: Node) -> void:
+	if _camera_placed:
+		return
+	await get_tree().process_frame
+	var unit := node as Unit
+	if is_instance_valid(unit) and unit.is_mine() and not _camera_placed:
+		_camera_placed = true
+		camera.position = unit.position
 
 
 ## Called by main.gd on the host once the server is up.
@@ -65,7 +88,8 @@ func add_ai_player() -> void:
 	var ai := StrategicAI.new()
 	ai.name = "AI"
 	ai.peer_id = AI_PEER_ID
-	ai.base = SPAWN_POINTS[_teams[AI_PEER_ID] % SPAWN_POINTS.size()]
+	ai.base_cell = SPAWN_CELLS[_teams[AI_PEER_ID] % SPAWN_CELLS.size()]
+	ai.game = self
 	add_child(ai)
 
 
@@ -75,31 +99,30 @@ func _add_player(peer_id: int) -> void:
 	var empty := PackedInt32Array()
 	empty.resize(ResourceNode.TYPE_NAMES.size())
 	_stock[peer_id] = empty
-	var base := SPAWN_POINTS[team % SPAWN_POINTS.size()]
+	var base := SPAWN_CELLS[team % SPAWN_CELLS.size()]
 
-	var stockpile: Stockpile = STOCKPILE_SCENE.instantiate()
-	stockpile.owner_peer = peer_id
-	stockpile.team = team
-	stockpile.position = base
-	buildings.add_child(stockpile, true)
+	for entry: Array in BASE_LAYOUT:
+		for offset: Vector2i in entry[1]:
+			var node: ResourceNode = RESOURCE_SCENE.instantiate()
+			node.type = entry[0]
+			node.position = NavGrid.centre_of(base + offset)
+			resources.add_child(node, true)
 
-	for entry: Array in BASE_RESOURCES:
-		var node: ResourceNode = RESOURCE_SCENE.instantiate()
-		node.type = entry[0]
-		node.position = base + entry[1]
-		resources.add_child(node, true)
-
+	# Troops and workers start in the middle of the base.
 	for loadout: Array in STARTING_TROOPS:
-		var troop: Unit = UNIT_SCENE.instantiate()
-		troop.equip(loadout[0], loadout[1], loadout[2])
-		_spawn_unit(troop, peer_id, team, base + loadout[3])
+		_spawn_unit(UNIT_SCENE, peer_id, team, NavGrid.centre_of(base + loadout[3]), loadout)
 	for i in WORKERS_PER_PLAYER:
-		var worker: Worker = _spawn_unit(WORKER_SCENE.instantiate(), peer_id, team, base + Vector2(-40 + i * 24, 45))
-		worker.deposited.connect(_on_deposited)
+		var cell := base + Vector2i(i - WORKERS_PER_PLAYER / 2, 1)
+		_spawn_unit(WORKER_SCENE, peer_id, team, NavGrid.centre_of(cell))
 	_send_stock(peer_id)
 
 
-func _spawn_unit(unit: Unit, peer_id: int, team: int, pos: Vector2) -> Unit:
+## `loadout` ([weapon, armour, shield, ...]) equips a troop before it spawns,
+## so clients get it with the spawn.
+func _spawn_unit(scene: PackedScene, peer_id: int, team: int, pos: Vector2, loadout: Array = []) -> Unit:
+	var unit: Unit = scene.instantiate()
+	if not loadout.is_empty():
+		unit.equip(loadout[0], loadout[1], loadout[2])
 	unit.owner_peer = peer_id
 	unit.team = team
 	unit.hp = unit.max_hp()
@@ -108,8 +131,9 @@ func _spawn_unit(unit: Unit, peer_id: int, team: int, pos: Vector2) -> Unit:
 	return unit
 
 
-## Server only.
-func _on_deposited(peer_id: int, type: ResourceNode.Type, amount: int) -> void:
+## Server only. Spendable stock: only what has reached a storage counts,
+## not what sits in camps. Called when a cart unloads (storage PR).
+func add_stock(peer_id: int, type: ResourceNode.Type, amount: int) -> void:
 	if not _stock.has(peer_id):
 		return
 	_stock[peer_id][type] += amount
@@ -134,14 +158,14 @@ func _remove_player(peer_id: int) -> void:
 	for unit: Unit in units.get_children():
 		if unit.owner_peer == peer_id:
 			unit.queue_free()
-	for stockpile: Stockpile in buildings.get_children():
-		if stockpile.owner_peer == peer_id:
-			stockpile.queue_free()
+	for building: Building in buildings.get_children():
+		if building.owner_peer == peer_id:
+			building.queue_free()
 
 
 func _free_team() -> int:
 	var used := _teams.values()
-	for slot in SPAWN_POINTS.size():
+	for slot in SPAWN_CELLS.size():
 		if slot not in used:
 			return slot
 	return _teams.size()
@@ -151,6 +175,9 @@ func _free_team() -> int:
 
 func _unhandled_input(event: InputEvent) -> void:
 	if not Network.is_online():
+		return
+	if _placing != -1 and _placement_input(event):
+		get_viewport().set_input_as_handled()
 		return
 	if event is InputEventMouseButton:
 		var mb := event as InputEventMouseButton
@@ -168,6 +195,76 @@ func _unhandled_input(event: InputEvent) -> void:
 		overlay.show_rect(_drag_start, get_global_mouse_position())
 
 
+# --- Construction (local placement, then a request to the server) ---
+
+## Called by the HUD's build menu.
+func start_placing(type_id: int) -> void:
+	_placing = type_id
+	_dragging = false
+	overlay.clear()
+	_update_ghost()
+
+
+func cancel_placing() -> void:
+	_placing = -1
+	overlay.clear_ghost()
+
+
+## Handles input while placing. Returns true if it used the event.
+func _placement_input(event: InputEvent) -> bool:
+	if event is InputEventMouseMotion:
+		_update_ghost()
+		return false
+	if event.is_action_pressed("ui_cancel"):
+		cancel_placing()
+		return true
+	if event is InputEventMouseButton and event.pressed:
+		var mb := event as InputEventMouseButton
+		if mb.button_index == MOUSE_BUTTON_RIGHT:
+			cancel_placing()
+			return true
+		if mb.button_index == MOUSE_BUTTON_LEFT:
+			var origin := _ghost_origin()
+			if can_place(_placing, origin):
+				request_place.rpc_id(1, _placing, origin, _selected_names())
+				if not mb.shift_pressed:  # Shift keeps placing more.
+					cancel_placing()
+			return true
+	return false
+
+
+func _ghost_origin() -> Vector2i:
+	var size := BuildingTypes.size_of(_placing)
+	return NavGrid.cell_of(get_global_mouse_position()) - size / 2
+
+
+func _update_ghost() -> void:
+	if _placing == -1:
+		return
+	var origin := _ghost_origin()
+	var rect := Rect2(Vector2(origin) * NavGrid.CELL, Vector2(BuildingTypes.size_of(_placing)) * NavGrid.CELL)
+	overlay.show_ghost(rect, can_place(_placing, origin))
+
+
+## True if building `type_id` fits with its top-left at `origin`: inside the
+## map, at least one free cell from other buildings, and no resource inside.
+## Runs on every peer (for the green/red ghost) and on the server to check.
+func can_place(type_id: int, origin: Vector2i) -> bool:
+	if type_id < 0 or type_id >= BuildingTypes.LIST.size():
+		return false
+	var rect := Rect2i(origin, BuildingTypes.size_of(type_id))
+	if not Rect2i(Vector2i.ZERO, NavGrid.SIZE).encloses(rect):
+		return false
+	for building: Building in buildings.get_children():
+		if building.footprint().grow(1).intersects(rect):
+			return false
+	var world_rect := Rect2(Vector2(rect.position) * NavGrid.CELL, Vector2(rect.size) * NavGrid.CELL)
+	for node: ResourceNode in resources.get_children():
+		if world_rect.grow(node.radius()).has_point(node.position):
+			return false
+	return true
+
+
 func _select(from: Vector2, to: Vector2, add: bool) -> void:
 	var rect := Rect2(from, Vector2.ZERO).expand(to)
 	var is_click := rect.size.length() < DRAG_THRESHOLD
@@ -182,21 +279,23 @@ func _select(from: Vector2, to: Vector2, add: bool) -> void:
 			unit.selected = false
 
 
-## Right click: attack the enemy under the cursor, gather the resource
-## under it, drop cargo at our stockpile, or just move there.
+## Right click: attack the enemy unit or enemy wall/door under the cursor,
+## gather the resource under it, bring cargo into our camp, or just move.
 func _order(point: Vector2) -> void:
 	var names := _selected_names()
 	if names.is_empty():
 		return
 	var enemy := _enemy_at(point)
-	var resource := _resource_at(point)
-	var stockpile := _own_stockpile_at(point)
 	if enemy:
 		request_attack.rpc_id(1, names, enemy.name)
-	elif resource:
+		return
+	var building := _building_at(point)
+	if building:
+		request_building_order.rpc_id(1, names, building.name, point)
+		return
+	var resource := _resource_at(point)
+	if resource:
 		request_gather.rpc_id(1, names, resource.name)
-	elif stockpile:
-		request_return_cargo.rpc_id(1, names)
 	else:
 		request_move.rpc_id(1, names, point)
 
@@ -216,11 +315,11 @@ func _resource_at(point: Vector2) -> ResourceNode:
 	return null
 
 
-func _own_stockpile_at(point: Vector2) -> Stockpile:
-	for stockpile: Stockpile in buildings.get_children():
-		if stockpile.owner_peer == multiplayer.get_unique_id() \
-				and Rect2(stockpile.position - Stockpile.SIZE / 2.0, Stockpile.SIZE).has_point(point):
-			return stockpile
+func _building_at(point: Vector2) -> Building:
+	for building: Building in buildings.get_children():
+		var rect := Rect2(building.position, Vector2(building.size_cells) * NavGrid.CELL)
+		if rect.has_point(point):
+			return building
 	return null
 
 
@@ -237,10 +336,10 @@ func request_move(unit_names: PackedStringArray, point: Vector2) -> void:
 	if not multiplayer.is_server():
 		return
 	var ordered := _owned_units(unit_names)
+	# A slot on a wall just ends the unit's path at the closest cell it can reach.
 	var slots := Formation.plan(ordered, point)
-	var obstacles := Pathfinding.obstacles(get_tree())
 	for unit in ordered:
-		unit.command_move(Pathfinding.push_out(obstacles, slots[unit], unit.radius()))
+		unit.command_move(slots[unit])
 
 
 ## Runs on the server. Only the sender's own units, only against an enemy.
@@ -284,11 +383,84 @@ func request_gather(unit_names: PackedStringArray, resource_name: String) -> voi
 			unit.command_move(node.position)
 
 
-## Runs on the server. Selected workers drop their load at the stockpile.
+## Server only: a storage was finished; its cart arrives 2 s later, in
+## its centre.
+func _on_storage_completed(storage: Storage) -> void:
+	await get_tree().create_timer(CART_DELAY).timeout
+	if not is_instance_valid(storage) or not _teams.has(storage.owner_peer):
+		return
+	var cart: Cart = _spawn_unit(CART_SCENE, storage.owner_peer, storage.team, storage.centre())
+	cart.home = storage
+
+
+## Runs on the server. Right click on a building: each unit does what fits
+## it and where the click landed.
+##  - Enemy building: soldiers and workers hit the block clicked (or walk in
+##    through a breach); carts make a priority pickup from a camp.
+##  - Own building: workers build/repair when a block was clicked or it is
+##    unfinished, or drop their load when the inside was clicked; carts pick
+##    up from a camp or go home to the storage; soldiers walk there.
 @rpc("any_peer", "call_local", "reliable")
-func request_return_cargo(unit_names: PackedStringArray) -> void:
+func request_building_order(unit_names: PackedStringArray, building_name: String, point: Vector2) -> void:
 	if not multiplayer.is_server():
+		return
+	var building := buildings.get_node_or_null(NodePath(building_name)) as Building
+	if building == null:
+		return
+	var block := building.block_at(point)
+	var inside := building.interior_rect().has_point(point)
+	for unit in _owned_units(unit_names):
+		var own := unit.owner_peer == building.owner_peer
+		if unit.has_method("command_pickup"):
+			if building is Camp:
+				unit.command_pickup(building)
+			elif own and building is Storage:
+				unit.command_go_home()
+			else:
+				unit.command_move(point)
+		elif not own:
+			if building.is_block_standing(block):
+				unit.command_attack_block(building, block)
+			else:
+				unit.command_move(point)
+		elif unit is Worker:
+			var worker := unit as Worker
+			if inside and worker.can_drop_in(building):
+				worker.command_drop_off(building)
+			elif building.needs_work() and (block != -1 or not building.is_complete):
+				worker.command_build(building)
+			else:
+				worker.command_move(point)
+		else:
+			unit.command_move(point)
+
+
+## Runs on the server. Places a blueprint; the sender's selected workers
+## start building it. Everything is free for now.
+@rpc("any_peer", "call_local", "reliable")
+func request_place(type_id: int, origin: Vector2i, unit_names: PackedStringArray) -> void:
+	if not multiplayer.is_server():
+		return
+	var sender := multiplayer.get_remote_sender_id()
+	if sender == 0:
+		sender = 1
+	var building := place_building(sender, type_id, origin)
+	if building == null:
 		return
 	for unit in _owned_units(unit_names):
 		if unit is Worker:
-			(unit as Worker).command_return_cargo()
+			(unit as Worker).command_build(building)
+
+
+## Server only: places a blueprint of `type_id` for `peer_id` with its
+## top-left at `origin`, or returns null if it doesn't fit. Used by
+## request_place and by the StrategicAI.
+func place_building(peer_id: int, type_id: int, origin: Vector2i) -> Building:
+	if not _teams.has(peer_id) or not can_place(type_id, origin):
+		return null
+	var building := BuildingTypes.instantiate(type_id, origin, peer_id, _teams[peer_id])
+	if building is Storage:
+		(building as Storage).received.connect(add_stock)
+		building.completed.connect(_on_storage_completed.bind(building))
+	buildings.add_child(building, true)
+	return building
