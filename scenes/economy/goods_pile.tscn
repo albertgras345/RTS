@@ -1,0 +1,17 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://scripts/economy/goods_pile.gd" id="1_pile"]
+
+[sub_resource type="SceneReplicationConfig" id="SceneReplicationConfig_pile"]
+properties/0/path = NodePath(".:position")
+properties/0/spawn = true
+properties/0/replication_mode = 0
+properties/1/path = NodePath(".:stored")
+properties/1/spawn = true
+properties/1/replication_mode = 2
+
+[node name="GoodsPile" type="Node2D"]
+script = ExtResource("1_pile")
+
+[node name="Sync" type="MultiplayerSynchronizer" parent="."]
+replication_config = SubResource("SceneReplicationConfig_pile")

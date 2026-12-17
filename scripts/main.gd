@@ -14,6 +14,7 @@ func _ready() -> void:
 	lobby.ai_requested.connect(_host_vs_ai)
 	lobby.join_requested.connect(_join)
 	game.stock_changed.connect(hud.show_stock)
+	game.pop_changed.connect(hud.show_pop)
 	hud.build_requested.connect(game.start_placing)
 	game.worker_selected_changed.connect(hud.set_build_menu_visible)
 	Network.joined_server.connect(_on_joined)

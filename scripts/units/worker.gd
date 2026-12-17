@@ -127,7 +127,7 @@ func command_drop_off(building: Building) -> void:
 
 ## True if this worker could drop its load in `building` now.
 func can_drop_in(building: Building) -> bool:
-	if carried_amount == 0 or not building.is_complete or building.owner_peer != owner_peer:
+	if carried_amount == 0 or not building.is_working() or building.owner_peer != owner_peer:
 		return false
 	if building is Storage:
 		return true
@@ -258,7 +258,7 @@ func _nearest_camp() -> Camp:
 	var best_dist := INF
 	for camp: Camp in get_tree().get_nodes_in_group("camps"):
 		if camp.owner_peer != owner_peer or camp.is_queued_for_deletion() \
-				or not camp.is_complete or not camp.accepts_type(carried_type):
+				or not camp.is_working() or not camp.accepts_type(carried_type):
 			continue
 		var dist := position.distance_to(camp.centre())
 		if dist < best_dist:

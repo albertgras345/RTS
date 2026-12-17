@@ -1,7 +1,7 @@
 class_name Building
 extends Node2D
 ## A walled enclosure: a rectangle of wall blocks with one door in the middle
-## of the bottom wall. Own units walk in and out through the door; enemies
+## of one wall (the bottom by default; `door_side` turns it). Own units walk in and out through the door; enemies
 ## have to break the door (weaker) or a wall block first.
 ##
 ## Every block has hp and a "standing" flag. A block that isn't standing
@@ -9,10 +9,23 @@ extends Node2D
 ## a block's hp until it reaches its max, and then it stands. Damage lowers
 ## hp; at 0 the block falls and needs rebuilding.
 ##
+## Damage: with half its blocks down a finished building stops working
+## (is_working() is false until repaired); with 80% down it is destroyed.
+## An unfinished one can be hit too, and is destroyed when nothing of it is
+## left (a blueprint nobody started falls at the first hit).
+##
 ## The node sits at the top-left corner of its first cell. Blocks are listed
 ## clockwise from the top-left corner, so every peer builds the same list.
 
 signal completed
+## Server only: emitted just before the building is freed for damage.
+signal destroyed
+
+## Which wall the door is in.
+enum Side { BOTTOM, LEFT, TOP, RIGHT }
+## Fraction of blocks down at which it stops working, and is destroyed.
+const BROKEN_AT := 0.5
+const DESTROYED_AT := 0.8
 
 const WALL_HP := 300
 const DOOR_HP := 120
@@ -31,6 +44,9 @@ const DOOR_COLOUR := Color("7a5230")
 
 ## Outer size in cells, walls included. Minimum 3 x 3.
 @export var size_cells := Vector2i(6, 5)
+
+## The wall the door is in (Side). Set before it enters the tree.
+@export var door_side := 0
 
 ## Server, before adding to the tree: false places a blueprint that workers
 ## must build; true (default, used by tests) places it already finished.
@@ -128,6 +144,26 @@ func is_block_standing(index: int) -> bool:
 	return index >= 0 and index < standing.size() and standing[index] == 1
 
 
+## Whether an enemy can hit this block: a standing one, or any block of an
+## unfinished building.
+func can_be_hit(index: int) -> bool:
+	if is_queued_for_deletion() or index < 0 or index >= _blocks.size():
+		return false
+	return not is_complete or is_block_standing(index)
+
+
+## Share of blocks that are down, 0..1.
+func fallen_fraction() -> float:
+	if standing.is_empty():
+		return 0.0
+	return float(standing.count(0)) / standing.size()
+
+
+## A finished building with less than half its blocks down does its job.
+func is_working() -> bool:
+	return is_complete and fallen_fraction() < BROKEN_AT and not is_queued_for_deletion()
+
+
 ## True if any block is missing or damaged, so workers have something to do.
 func needs_work() -> bool:
 	return next_block_to_work(centre()) != -1
@@ -163,15 +199,36 @@ func block_at(point: Vector2) -> int:
 
 ## Server only.
 func damage_block(index: int, amount: int) -> void:
-	if not is_block_standing(index):
+	if not can_be_hit(index):
 		return
+	if not is_complete and block_hp[index] == 0:
+		index = _most_built_block()  # Hit whatever has been built.
 	var hp := block_hp.duplicate()
 	hp[index] = maxi(hp[index] - amount, 0)
 	block_hp = hp
-	if hp[index] == 0:
+	if hp[index] == 0 and standing[index] == 1:
 		var up := standing.duplicate()
 		up[index] = 0
 		standing = up
+	var gone := fallen_fraction() >= DESTROYED_AT if is_complete else _total_hp() == 0
+	if gone:
+		destroyed.emit()
+		queue_free()
+
+
+func _total_hp() -> int:
+	var sum := 0
+	for value in block_hp:
+		sum += value
+	return sum
+
+
+func _most_built_block() -> int:
+	var best := 0
+	for i in block_hp.size():
+		if block_hp[i] > block_hp[best]:
+			best = i
+	return best
 
 
 ## Server only: add build/repair work to a block. Returns true once the
@@ -220,7 +277,17 @@ func _build_block_list() -> void:
 		_blocks.append(o + Vector2i(x, h - 1))
 	for y in range(h - 2, 0, -1):     # left, bottom to top
 		_blocks.append(o + Vector2i(0, y))
-	_door_index = _blocks.find(o + Vector2i(w / 2, h - 1))
+	var door_cell: Vector2i
+	match door_side:
+		Side.LEFT:
+			door_cell = o + Vector2i(0, h / 2)
+		Side.TOP:
+			door_cell = o + Vector2i(w / 2, 0)
+		Side.RIGHT:
+			door_cell = o + Vector2i(w - 1, h / 2)
+		_:
+			door_cell = o + Vector2i(w / 2, h - 1)
+	_door_index = _blocks.find(door_cell)
 
 
 ## Tell the nav grid which blocks are solid. Only touches blocks whose state
@@ -275,7 +342,8 @@ func _draw() -> void:
 		draw_rect(rect.grow(-1), colour)
 		draw_rect(rect.grow(-1), team_colour.darkened(0.2), false, 2.0)
 		if door:
-			draw_line(rect.get_center() + Vector2(0, -8), rect.get_center() + Vector2(0, 8), Color("4f361f"), 2.0)
+			var along := Vector2(0, 8) if door_side == Side.BOTTOM or door_side == Side.TOP else Vector2(8, 0)
+			draw_line(rect.get_center() - along, rect.get_center() + along, Color("4f361f"), 2.0)
 		if hp < max_hp:
 			var ratio := float(hp) / max_hp
 			draw_rect(Rect2(rect.position + Vector2(2, -5), Vector2((cell - 4) * ratio, 3)),
@@ -292,7 +360,10 @@ func _draw() -> void:
 ## holds) written in the middle.
 func _draw_label(inner: Rect2) -> void:
 	var font := ThemeDB.fallback_font
-	var lines := label().split("\n")
+	var text := label()
+	if is_complete and not is_working():
+		text += "\n(broken)"
+	var lines := text.split("\n")
 	var size := 13
 	var height := font.get_height(size)
 	var y := inner.get_center().y - height * lines.size() / 2.0 + font.get_ascent(size)

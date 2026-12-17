@@ -6,6 +6,8 @@ extends Node2D
 ##   moves its units -> MultiplayerSynchronizer sends positions to everyone.
 
 signal stock_changed(stock: PackedInt32Array)
+## Local: this player's population and cap changed.
+signal pop_changed(pop: int, cap: int)
 ## Local: whether one of our workers is selected (the build menu needs one).
 signal worker_selected_changed(selected: bool)
 
@@ -17,6 +19,13 @@ const HORSE_SCENE := preload("res://scenes/units/horse.tscn")
 const MOUNT_REACH := 28.0
 ## A finished storage gets its cart after this many seconds.
 const CART_DELAY := 2.0
+## A storage replaces its dead cart after this many seconds.
+const CART_RESPAWN := 5.0
+const PILE_SCENE := preload("res://scenes/economy/goods_pile.tscn")
+## Population cap before any house or barracks: the starting units.
+const BASE_POP_CAP := 13
+## How often the server sends each player their population.
+const POP_SEND_INTERVAL := 0.5
 const RESOURCE_SCENE := preload("res://scenes/economy/resource_node.tscn")
 ## Each player's starting troops: [weapon, armour, shield, cell from the
 ## base centre]. A troop is defined by what it carries (see Equipment).
@@ -50,6 +59,7 @@ const DRAG_THRESHOLD := 6.0
 
 @onready var units: Node2D = $Units
 @onready var resources: Node2D = $Resources
+@onready var piles: Node2D = $Piles
 @onready var buildings: Node2D = $Buildings
 @onready var overlay: SelectionOverlay = $SelectionOverlay
 @onready var camera: Camera2D = $Camera
@@ -68,6 +78,11 @@ var _placing := -1
 var _worker_selected := false
 ## Local: the building this player has selected (one at a time), or null.
 var _selected_building: Building = null
+## Local: which wall the door of the building being placed goes in.
+var _placing_side := Building.Side.BOTTOM
+## Server only: last population [pop, cap] sent per peer.
+var _pop_sent: Dictionary = {}
+var _pop_timer := 0.0
 var _delete_held := 0.0
 
 
@@ -79,6 +94,11 @@ func _ready() -> void:
 ## workers die.
 func _process(delta: float) -> void:
 	_demolish_tick(delta)
+	if multiplayer.has_multiplayer_peer() and multiplayer.is_server():
+		_pop_timer -= delta
+		if _pop_timer <= 0.0:
+			_pop_timer = POP_SEND_INTERVAL
+			_send_pop()
 	var has_worker := false
 	for unit: Unit in units.get_children():
 		if unit is Worker and unit.selected and unit.is_mine():
@@ -251,6 +271,13 @@ func _placement_input(event: InputEvent) -> bool:
 	if event.is_action_pressed("ui_cancel"):
 		cancel_placing()
 		return true
+	if event is InputEventKey and event.pressed and not event.echo:
+		var key := (event as InputEventKey).physical_keycode
+		if key == KEY_Q or key == KEY_E:
+			# Q turns the door anticlockwise, E clockwise.
+			_placing_side = wrapi(_placing_side + (1 if key == KEY_E else -1), 0, 4)
+			_update_ghost()
+			return true
 	if event is InputEventMouseButton and event.pressed:
 		var mb := event as InputEventMouseButton
 		if mb.button_index == MOUSE_BUTTON_RIGHT:
@@ -259,7 +286,7 @@ func _placement_input(event: InputEvent) -> bool:
 		if mb.button_index == MOUSE_BUTTON_LEFT:
 			var origin := _ghost_origin()
 			if can_place(_placing, origin):
-				request_place.rpc_id(1, _placing, origin, _selected_names())
+				request_place.rpc_id(1, _placing, origin, _selected_names(), _placing_side)
 				if not mb.shift_pressed:  # Shift keeps placing more.
 					cancel_placing()
 			return true
@@ -276,13 +303,15 @@ func _update_ghost() -> void:
 		return
 	var origin := _ghost_origin()
 	var rect := Rect2(Vector2(origin) * NavGrid.CELL, Vector2(BuildingTypes.size_of(_placing)) * NavGrid.CELL)
-	overlay.show_ghost(rect, can_place(_placing, origin))
+	overlay.show_ghost(rect, can_place(_placing, origin), _placing_side)
 
 
 ## True if building `type_id` fits with its top-left at `origin`: inside the
 ## map, at least one free cell from other buildings, and no resource inside.
 ## Runs on every peer (for the green/red ghost) and on the server to check.
-func can_place(type_id: int, origin: Vector2i) -> bool:
+func can_place(type_id: int, origin: Vector2i, peer_id := 0) -> bool:
+	if peer_id == 0:
+		peer_id = multiplayer.get_unique_id() if multiplayer.has_multiplayer_peer() else 1
 	if type_id < 0 or type_id >= BuildingTypes.LIST.size():
 		return false
 	var rect := Rect2i(origin, BuildingTypes.size_of(type_id))
@@ -294,6 +323,13 @@ func can_place(type_id: int, origin: Vector2i) -> bool:
 	var world_rect := Rect2(Vector2(rect.position) * NavGrid.CELL, Vector2(rect.size) * NavGrid.CELL)
 	for node: ResourceNode in resources.get_children():
 		if world_rect.grow(node.radius()).has_point(node.position):
+			return false
+	for pile: GoodsPile in piles.get_children():
+		if world_rect.grow(GoodsPile.RADIUS).has_point(pile.position):
+			return false
+	# Other players' units block it; our own step aside once it is placed.
+	for unit: Unit in units.get_children():
+		if unit.owner_peer != peer_id and world_rect.grow(unit.radius()).has_point(unit.position):
 			return false
 	return true
 
@@ -360,7 +396,8 @@ func _cancel_selected_building() -> bool:
 
 ## Runs on the server. Removes one of the sender's buildings: an unfinished
 ## one at any stage (cancel), or a finished one (demolish). Goods held in
-## it are lost; units it made stay. Its blocks free their cells on exit.
+## it drop to the ground; units it made stay. Its blocks free their cells
+## on exit.
 @rpc("any_peer", "call_local", "reliable")
 func request_remove(building_name: String) -> void:
 	if not multiplayer.is_server():
@@ -371,12 +408,7 @@ func request_remove(building_name: String) -> void:
 	var building := buildings.get_node_or_null(NodePath(building_name)) as Building
 	if building == null or building.owner_peer != sender or building.is_queued_for_deletion():
 		return
-	if building is Storage and building.is_complete and _stock.has(sender):
-		# What it held no longer counts as spendable stock.
-		var stored := (building as Storage).stored
-		for type in stored.size():
-			_stock[sender][type] = maxi(_stock[sender][type] - stored[type], 0)
-		_send_stock(sender)
+	_release_building(building)
 	building.queue_free()
 
 
@@ -393,6 +425,10 @@ func _order(point: Vector2) -> void:
 	var horse := _own_horse_at(point)
 	if horse:
 		request_mount.rpc_id(1, names, horse.name)
+		return
+	var pile := _pile_at(point)
+	if pile:
+		request_pickup.rpc_id(1, names, pile.name)
 		return
 	var building := _building_at(point)
 	if building:
@@ -418,6 +454,29 @@ func _resource_at(point: Vector2) -> ResourceNode:
 		if node.position.distance_to(point) <= node.radius():
 			return node
 	return null
+
+
+func _pile_at(point: Vector2) -> GoodsPile:
+	for pile: GoodsPile in piles.get_children():
+		if pile.position.distance_to(point) <= GoodsPile.RADIUS + 4.0:
+			return pile
+	return null
+
+
+## Runs on the server. Right click on a goods pile: carts load it (whoever
+## dropped it); everyone else walks there.
+@rpc("any_peer", "call_local", "reliable")
+func request_pickup(unit_names: PackedStringArray, pile_name: String) -> void:
+	if not multiplayer.is_server():
+		return
+	var pile := piles.get_node_or_null(NodePath(pile_name)) as GoodsPile
+	if pile == null:
+		return
+	for unit in _owned_units(unit_names):
+		if unit is Cart:
+			(unit as Cart).command_pickup(pile)
+		else:
+			unit.command_move(pile.position)
 
 
 func _building_at(point: Vector2) -> Building:
@@ -522,6 +581,8 @@ func _run_stable(stable: Stable) -> void:
 		await get_tree().create_timer(Stable.BREED_TIME).timeout
 		if not is_instance_valid(stable) or not _teams.has(stable.owner_peer):
 			return
+		if not stable.is_working():
+			continue  # Broken: no breeding until repaired.
 		var riderless := 0
 		for unit in units.get_children():
 			if unit is Horse and unit.get_meta("home", null) == stable and not unit.is_queued_for_deletion():
@@ -553,8 +614,30 @@ func _on_storage_completed(storage: Storage) -> void:
 	await get_tree().create_timer(CART_DELAY).timeout
 	if not is_instance_valid(storage) or not _teams.has(storage.owner_peer):
 		return
+	_spawn_cart(storage)
+
+
+## Server only: a cart for `storage`, replaced CART_RESPAWN seconds after it
+## dies if the storage still has no cart.
+func _spawn_cart(storage: Storage) -> void:
 	var cart: Cart = _spawn_unit(CART_SCENE, storage.owner_peer, storage.team, storage.centre())
 	cart.home = storage
+	cart.tree_exiting.connect(_on_cart_exiting.bind(cart))
+
+
+## The cart's storage when it died (it may have moved to another one) gets
+## a new cart.
+func _on_cart_exiting(cart: Cart) -> void:
+	var storage = cart.home
+	if cart.hp > 0 or not is_inside_tree() or not is_instance_valid(storage):
+		return  # Removed for another reason (its player left), or homeless.
+	await get_tree().create_timer(CART_RESPAWN).timeout
+	if not is_instance_valid(storage) or storage.is_queued_for_deletion() or not _teams.has(storage.owner_peer):
+		return
+	for unit in units.get_children():
+		if unit is Cart and unit.home == storage and not unit.is_queued_for_deletion():
+			return  # Another cart moved in meanwhile.
+	_spawn_cart(storage)
 
 
 ## Server only: a house, barracks or other producer was finished; fill its
@@ -570,6 +653,12 @@ func _fill_slot(producer: Producer, slot: int, delay: float) -> void:
 	if not is_inside_tree():
 		return
 	await get_tree().create_timer(delay).timeout
+	# Wait while the building is broken or its owner is at the population cap.
+	while is_instance_valid(producer) and _teams.has(producer.owner_peer) \
+			and (not producer.is_working() or pop_of(producer.owner_peer) >= pop_cap_of(producer.owner_peer)):
+		await get_tree().create_timer(1.0).timeout
+		if not is_inside_tree():
+			return
 	if not is_instance_valid(producer) or not _teams.has(producer.owner_peer):
 		return
 	var spot := producer.centre() + Vector2(randf_range(-6.0, 6.0), randf_range(-6.0, 6.0))
@@ -611,7 +700,9 @@ func request_building_order(unit_names: PackedStringArray, building_name: String
 			else:
 				unit.command_move(point)
 		elif not own:
-			if building.is_block_standing(block):
+			if block == -1 and not building.is_complete:
+				block = building.next_block_to_work(unit.position)  # Any part of a blueprint.
+			if building.can_be_hit(block):
 				unit.command_attack_block(building, block)
 			else:
 				unit.command_move(point)
@@ -630,13 +721,13 @@ func request_building_order(unit_names: PackedStringArray, building_name: String
 ## Runs on the server. Places a blueprint; the sender's selected workers
 ## start building it. Everything is free for now.
 @rpc("any_peer", "call_local", "reliable")
-func request_place(type_id: int, origin: Vector2i, unit_names: PackedStringArray) -> void:
+func request_place(type_id: int, origin: Vector2i, unit_names: PackedStringArray, door_side := 0) -> void:
 	if not multiplayer.is_server():
 		return
 	var sender := multiplayer.get_remote_sender_id()
 	if sender == 0:
 		sender = 1
-	var building := place_building(sender, type_id, origin)
+	var building := place_building(sender, type_id, origin, door_side)
 	if building == null:
 		return
 	for unit in _owned_units(unit_names):
@@ -647,10 +738,12 @@ func request_place(type_id: int, origin: Vector2i, unit_names: PackedStringArray
 ## Server only: places a blueprint of `type_id` for `peer_id` with its
 ## top-left at `origin`, or returns null if it doesn't fit. Used by
 ## request_place and by the StrategicAI.
-func place_building(peer_id: int, type_id: int, origin: Vector2i) -> Building:
-	if not _teams.has(peer_id) or not can_place(type_id, origin):
+func place_building(peer_id: int, type_id: int, origin: Vector2i, door_side := 0) -> Building:
+	if not _teams.has(peer_id) or not can_place(type_id, origin, peer_id):
 		return null
 	var building := BuildingTypes.instantiate(type_id, origin, peer_id, _teams[peer_id])
+	building.door_side = clampi(door_side, 0, 3)
+	building.destroyed.connect(_release_building.bind(building))
 	if building is Storage:
 		(building as Storage).received.connect(add_stock)
 		building.completed.connect(_on_storage_completed.bind(building))
@@ -659,4 +752,88 @@ func place_building(peer_id: int, type_id: int, origin: Vector2i) -> Building:
 	elif building is Stable:
 		building.completed.connect(_run_stable.bind(building))
 	buildings.add_child(building, true)
+	_clear_footprint(building)
 	return building
+
+
+## Server only: our units standing where a building was just placed walk
+## out of its footprint so it can be built.
+func _clear_footprint(building: Building) -> void:
+	var area := Rect2(building.position, Vector2(building.size_cells) * NavGrid.CELL)
+	for unit: Unit in units.get_children():
+		if unit.owner_peer != building.owner_peer or not area.grow(unit.radius()).has_point(unit.position):
+			continue
+		var exit := _nearest_outside(area.grow(NavGrid.CELL), unit.position)
+		unit.command_move(exit)
+
+
+func _nearest_outside(area: Rect2, point: Vector2) -> Vector2:
+	var options: Array[Vector2] = [
+		Vector2(area.position.x - 4.0, point.y), Vector2(area.end.x + 4.0, point.y),
+		Vector2(point.x, area.position.y - 4.0), Vector2(point.x, area.end.y + 4.0),
+	]
+	var best := options[0]
+	for option in options:
+		if point.distance_to(option) < point.distance_to(best):
+			best = option
+	return best
+
+
+## Server only: a building was removed (cancel / demolish) or destroyed.
+## Goods it held drop to the ground for anyone's cart; a storage's goods
+## also leave its owner's stock.
+func _release_building(building: Building) -> void:
+	var held := PackedInt32Array()
+	if building is Storage:
+		held = (building as Storage).stored
+		if _stock.has(building.owner_peer):
+			for type in held.size():
+				_stock[building.owner_peer][type] = maxi(_stock[building.owner_peer][type] - held[type], 0)
+			_send_stock(building.owner_peer)
+	elif building is Camp:
+		held = (building as Camp).stored
+	var total := 0
+	for amount in held:
+		total += amount
+	if total > 0:
+		var pile: GoodsPile = PILE_SCENE.instantiate()
+		pile.position = building.centre()
+		pile.stored = held.duplicate()
+		piles.add_child(pile, true)
+
+
+## Server only: units that count towards the population (workers and
+## troops; not carts or horses).
+func pop_of(peer_id: int) -> int:
+	var count := 0
+	for unit: Unit in units.get_children():
+		if unit.owner_peer == peer_id and not unit.is_queued_for_deletion() \
+				and (unit is Worker or unit.can_equip()):
+			count += 1
+	return count
+
+
+## Server only: the base cap plus the slots of every finished house and
+## barracks the player still has. Removing or losing one lowers it again.
+func pop_cap_of(peer_id: int) -> int:
+	var cap := BASE_POP_CAP
+	for building: Building in buildings.get_children():
+		if building is Producer and building.owner_peer == peer_id and building.is_complete \
+				and not building.is_queued_for_deletion():
+			cap += (building as Producer).slots
+	return cap
+
+
+func _send_pop() -> void:
+	for peer_id: int in _teams:
+		if peer_id < 0:
+			continue  # The AI has no screen.
+		var now := [pop_of(peer_id), pop_cap_of(peer_id)]
+		if _pop_sent.get(peer_id) != now:
+			_pop_sent[peer_id] = now
+			_receive_pop.rpc_id(peer_id, now[0], now[1])
+
+
+@rpc("authority", "call_local", "reliable")
+func _receive_pop(pop: int, cap: int) -> void:
+	pop_changed.emit(pop, cap)

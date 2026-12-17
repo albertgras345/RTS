@@ -6,7 +6,9 @@ extends Unit
 ## do the goods count). A right-click on a camp, own or enemy, makes that a
 ## priority pickup; after delivering it, the cart goes back to its loop.
 ## To steal from an enemy camp the cart must get inside, so its door or a
-## wall has to be broken first. Carts can't fight; enemies can destroy them.
+## wall has to be broken first. Goods piles on the ground (from a removed or
+## destroyed storage or camp) are picked up the same way, by anyone's cart.
+## Carts can't fight; enemies can destroy them.
 
 const CART_HP := 150
 const CART_RADIUS := 11.0
@@ -29,7 +31,9 @@ enum State { IDLE, TO_CAMP, LOADING, TO_STORAGE, UNLOADING, MANUAL }
 var home: Storage = null
 
 var _state := State.IDLE
-var _camp: Camp = null
+## Where we load: a Camp or a GoodsPile (both have total, take, stored,
+## centre and interior_rect).
+var _camp = null
 var _priority := false
 var _timer := 0.0
 
@@ -85,7 +89,7 @@ func state() -> State:
 
 ## Server only: priority pickup from this camp (own or enemy). If the cart
 ## is full it unloads first.
-func command_pickup(camp: Camp) -> void:
+func command_pickup(camp) -> void:
 	_clear_orders()
 	_camp = camp
 	_priority = true
@@ -120,8 +124,10 @@ func command_attack_block(_building: Building, _index: int) -> void:
 
 
 func _server_tick(delta: float) -> bool:
-	if not is_instance_valid(home) or home.is_queued_for_deletion():
-		home = _find_new_home()
+	if not is_instance_valid(home) or not home.is_working():
+		var other := _find_new_home()
+		if other or not is_instance_valid(home):
+			home = other
 	match _state:
 		State.MANUAL:
 			if not _moving:
@@ -151,6 +157,8 @@ func _server_tick(delta: float) -> bool:
 		State.TO_STORAGE:
 			if not is_instance_valid(home):
 				_state = State.IDLE
+			elif not home.is_working():
+				_state = State.IDLE  # Broken storage: wait for repairs or another.
 			elif home.interior_rect().has_point(position):
 				_state = State.UNLOADING
 				_timer = UNLOAD_TIME
@@ -166,10 +174,10 @@ func _server_tick(delta: float) -> bool:
 
 
 func _to_camp_tick(delta: float) -> void:
-	if not is_instance_valid(_camp) or (not _priority and _camp.total() == 0):
+	if not is_instance_valid(_camp) or _camp.is_queued_for_deletion() or (not _priority and _camp.total() == 0):
 		_give_up()
 		return
-	var inside := _camp.interior_rect()
+	var inside: Rect2 = _camp.interior_rect()
 	if inside.has_point(position):
 		_state = State.LOADING
 		_timer = LOAD_TIME
@@ -185,19 +193,30 @@ func _give_up() -> void:
 
 
 ## Own finished camp holding the most goods, or null.
-func _best_camp() -> Camp:
-	var best: Camp = null
+## The own camp holding the most; failing that, the nearest goods pile
+## close to our storage.
+func _best_camp():
+	var best = null
 	for camp: Camp in get_tree().get_nodes_in_group("camps"):
 		if camp.owner_peer != owner_peer or not camp.is_complete or camp.total() == 0:
 			continue
 		if best == null or camp.total() > best.total():
 			best = camp
+	if best or not is_instance_valid(home):
+		return best
+	var best_dist := GoodsPile.AUTO_PICKUP_RANGE
+	for pile: GoodsPile in get_tree().get_nodes_in_group("piles"):
+		var dist := home.centre().distance_to(pile.position)
+		if pile.total() > 0 and not pile.is_queued_for_deletion() and dist < best_dist:
+			best = pile
+			best_dist = dist
 	return best
 
 
 ## Takes the biggest heaps first until full.
-func _load_from(camp: Camp) -> void:
-	if not is_instance_valid(camp) or not camp.interior_rect().has_point(position):
+func _load_from(camp) -> void:
+	if not is_instance_valid(camp) or camp.is_queued_for_deletion() \
+			or not camp.interior_rect().has_point(position):
 		return
 	var new_load := cargo.duplicate()
 	var space := CAPACITY - load_total()
@@ -206,7 +225,7 @@ func _load_from(camp: Camp) -> void:
 		for t in camp.stored.size():
 			if camp.stored[t] > camp.stored[type]:
 				type = t
-		var taken := camp.take(type as ResourceNode.Type, space)
+		var taken: int = camp.take(type as ResourceNode.Type, space)
 		new_load[type] += taken
 		space -= taken
 	cargo = new_load
@@ -218,7 +237,7 @@ func _find_new_home() -> Storage:
 	var best: Storage = null
 	var best_dist := INF
 	for storage: Storage in get_tree().get_nodes_in_group("storages"):
-		if storage.owner_peer != owner_peer or not storage.is_complete or storage.is_queued_for_deletion():
+		if storage.owner_peer != owner_peer or not storage.is_working():
 			continue
 		var dist := position.distance_squared_to(storage.centre())
 		if dist < best_dist:
