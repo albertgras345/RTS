@@ -15,11 +15,13 @@ scenes/            .tscn files, one folder per system (units/, ui/, maps/...)
 scripts/           .gd files, mirroring scenes/
   network/         Network autoload (ENet connect/host/leave)
   game/            match logic, camera, selection
-  units/           unit behaviour
+  units/           unit behaviour (Unit base class, Worker)
+  economy/         resources and stock
+  buildings/       stockpile and future buildings
   ui/              menus and HUD
 assets/            sprites/, audio/, maps/, fonts/ (binary files go through Git LFS)
 tests/             headless test scripts (see Testing)
-docs/              design notes and decisions
+docs/              design notes and decisions (read docs/design.md first)
 ```
 
 ## Networking model (don't break this)

@@ -6,11 +6,13 @@ extends Node
 
 @onready var game: Node2D = $Game
 @onready var lobby: CanvasLayer = $Lobby
+@onready var hud: CanvasLayer = $HUD
 
 
 func _ready() -> void:
 	lobby.host_requested.connect(_host)
 	lobby.join_requested.connect(_join)
+	game.stock_changed.connect(hud.show_stock)
 	Network.joined_server.connect(_on_joined)
 	Network.connection_failed.connect(func() -> void: lobby.set_status("Could not connect."))
 	Network.server_closed.connect(_back_to_lobby)
@@ -28,6 +30,7 @@ func _host() -> void:
 		lobby.set_status("Could not host (error %d). Is port %d in use?" % [err, Network.DEFAULT_PORT])
 		return
 	lobby.hide()
+	hud.show()
 	game.start_server()
 
 
@@ -43,6 +46,7 @@ func _join(address: String) -> void:
 
 func _on_joined() -> void:
 	lobby.hide()
+	hud.show()
 
 
 func _back_to_lobby() -> void:

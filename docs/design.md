@@ -1,0 +1,28 @@
+# Game design
+
+Living document: the decisions so far. Update it when you decide something.
+
+## Theme
+
+Realistic medieval. No magic or fantasy creatures. Placeholder art is drawn in code until sprites exist.
+
+## Economy (logistics chain)
+
+1. **Workers** gather from resource nodes (trees -> wood, rocks -> stone, berry bushes -> food) and carry up to 10 units at a time to the nearest **stockpile** of their owner. *Implemented.*
+2. **Carts** (later) haul from stockpiles to a central **warehouse**.
+3. From the warehouse, goods go to **production buildings**: crafting, troop production, refining. *Later.*
+
+Resources are only counted once they reach a stockpile. Carried goods are lost if a worker is given a different resource type.
+
+## Units
+
+| Unit | HP | Damage | Notes |
+|------|----|--------|-------|
+| Soldier | 100 | 10 / 0.8 s, range 48 | Attacks enemies within 140 px when idle, fights back |
+| Worker | 40 | 3 | Never starts a fight, doesn't fight back |
+
+## Open questions
+
+- Who owns which systems (see CLAUDE.md ownership table).
+- Population cap, building placement, how new units are produced.
+- Map: size, fog of war, terrain types.

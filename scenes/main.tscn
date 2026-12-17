@@ -1,4 +1,4 @@
-[gd_scene load_steps=7 format=3]
+[gd_scene load_steps=8 format=3]
 
 [ext_resource type="Script" path="res://scripts/main.gd" id="1_main"]
 [ext_resource type="Script" path="res://scripts/game/game.gd" id="2_game"]
@@ -6,6 +6,7 @@
 [ext_resource type="Script" path="res://scripts/game/selection_overlay.gd" id="4_overlay"]
 [ext_resource type="Script" path="res://scripts/game/rts_camera.gd" id="5_camera"]
 [ext_resource type="Script" path="res://scripts/ui/lobby.gd" id="6_lobby"]
+[ext_resource type="PackedScene" path="res://scenes/ui/hud.tscn" id="7_hud"]
 
 [node name="Main" type="Node"]
 script = ExtResource("1_main")
@@ -16,10 +17,22 @@ script = ExtResource("2_game")
 [node name="Ground" type="Node2D" parent="Game"]
 script = ExtResource("3_ground")
 
+[node name="Resources" type="Node2D" parent="Game"]
+
+[node name="ResourceSpawner" type="MultiplayerSpawner" parent="Game"]
+_spawnable_scenes = PackedStringArray("res://scenes/economy/resource_node.tscn")
+spawn_path = NodePath("../Resources")
+
+[node name="Buildings" type="Node2D" parent="Game"]
+
+[node name="BuildingSpawner" type="MultiplayerSpawner" parent="Game"]
+_spawnable_scenes = PackedStringArray("res://scenes/buildings/stockpile.tscn")
+spawn_path = NodePath("../Buildings")
+
 [node name="Units" type="Node2D" parent="Game"]
 
 [node name="UnitSpawner" type="MultiplayerSpawner" parent="Game"]
-_spawnable_scenes = PackedStringArray("res://scenes/units/unit.tscn")
+_spawnable_scenes = PackedStringArray("res://scenes/units/unit.tscn", "res://scenes/units/worker.tscn")
 spawn_path = NodePath("../Units")
 
 [node name="SelectionOverlay" type="Node2D" parent="Game"]
@@ -29,6 +42,8 @@ script = ExtResource("4_overlay")
 [node name="Camera" type="Camera2D" parent="Game"]
 position = Vector2(640, 360)
 script = ExtResource("5_camera")
+
+[node name="HUD" parent="." instance=ExtResource("7_hud")]
 
 [node name="Lobby" type="CanvasLayer" parent="."]
 script = ExtResource("6_lobby")
