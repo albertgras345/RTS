@@ -4,7 +4,8 @@ extends SceneTree
 ## Exits with code 0 if every check passes, 1 otherwise.
 
 const UNIT_SCENE := preload("res://scenes/units/unit.tscn")
-const MAX_FRAMES := 1200
+## Armour and shields make a duel of two default troops last ~10 s.
+const MAX_FRAMES := 2400
 
 var _world: Node2D
 var _frames := 0

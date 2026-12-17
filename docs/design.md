@@ -14,7 +14,7 @@ Realistic medieval. No magic or fantasy creatures. Placeholder art is drawn in c
 - When a camp is finished, the workers who built it start gathering that camp's resource.
 - **Forced drop-off:** right-click inside your storage or a camp for that resource with workers selected. They drop what they carry, even a partial load, and then stand idle. (Clicking a wall block of your own building means build/repair.)
 - A building only works once every block has stood (camps take goods, storage spawns its cart).
-- **Players start with no buildings**, only 8 workers and 3 soldiers next to their resource clusters.
+- **Players start with no buildings**, only 8 workers and 5 troops next to their resource clusters.
 
 ## Buildings
 
@@ -35,10 +35,36 @@ Carried goods are lost if a worker is given a different resource type. The HUD o
 
 ## Units
 
-| Unit | HP | Damage | Notes |
-|------|----|--------|-------|
-| Soldier | 100 | 10 / 0.8 s, range 48 | Attacks enemies within 140 px when idle, fights back |
-| Worker | 40 | 3 | Never starts a fight, doesn't fight back |
+Two kinds: **troops** and **workers**. There are no fixed troop types: a troop is an individual you equip, and what it carries decides how it fights. Each troop is controlled individually (or in a selected group).
+
+| | HP | Speed | Notes |
+|--|----|-------|-------|
+| Troop | 80 | 145 minus equipment weight | Attacks enemies within its weapon's aggro range when idle, fights back |
+| Worker | 40 | 140 | 3 damage. No equipment. Never starts a fight, doesn't fight back |
+
+### Equipment (troops only)
+
+Three slots, no backpack: **weapon**, **armour**, **shield**. Damage per hit = weapon damage - defence, at least 1.
+
+| Weapon | Damage | Every | Reach | Aggro | Notes |
+|--------|--------|-------|-------|-------|-------|
+| Fists | 3 | 1.0 s | 36 | 140 | |
+| Sword | 10 | 0.8 s | 48 | 140 | |
+| Spear | 12 | 1.1 s | 64 | 150 | |
+| Bow | 7 | 1.2 s | 170 | 210 | Two-handed (no shield). Ranged |
+
+| Armour | Defence | Weight |
+|--------|---------|--------|
+| None | 0 | 0 |
+| Leather | 2 | 5 |
+| Mail | 4 | 20 |
+
+| Shield | Defence vs melee | vs arrows | Weight |
+|--------|------------------|-----------|--------|
+| None | 0 | 0 | 0 |
+| Round | 1 | 4 | 5 |
+
+Each player starts with 8 workers and 5 troops: 2 sword + leather + shield, 1 spear + leather + shield, 1 bow + leather, 1 bow without armour. Equipping in game (UI, and items coming from production) is still to do: the server API is `Unit.equip()`.
 
 ## Open questions
 

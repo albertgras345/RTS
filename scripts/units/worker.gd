@@ -12,6 +12,7 @@ signal deposited(peer_id: int, type: ResourceNode.Type, amount: int)
 const WORKER_HP := 40
 const WORKER_DAMAGE := 3
 const WORKER_RADIUS := 9.0
+const WORKER_SPEED := 140.0
 const CAPACITY := 10
 const GATHER_INTERVAL := 0.5
 const GATHER_REACH := 10.0
@@ -46,8 +47,17 @@ var _build_carry := 0.0
 var _drop_at: Building = null
 
 
+## Workers are not troops: they never carry equipment.
+func can_equip() -> bool:
+	return false
+
+
 func max_hp() -> int:
 	return WORKER_HP
+
+
+func speed() -> float:
+	return WORKER_SPEED
 
 
 func damage() -> int:

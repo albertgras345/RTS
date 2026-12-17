@@ -13,7 +13,15 @@ const CART_SCENE := preload("res://scenes/units/cart.tscn")
 ## A finished storage gets its cart after this many seconds.
 const CART_DELAY := 2.0
 const RESOURCE_SCENE := preload("res://scenes/economy/resource_node.tscn")
-const SOLDIERS_PER_PLAYER := 3
+## Each player's starting troops: [weapon, armour, shield, cell from the
+## base centre]. A troop is defined by what it carries (see Equipment).
+const STARTING_TROOPS := [
+	[Equipment.Weapon.SWORD, Equipment.Armor.LEATHER, Equipment.Shield.ROUND, Vector2i(-1, -1)],
+	[Equipment.Weapon.SWORD, Equipment.Armor.LEATHER, Equipment.Shield.ROUND, Vector2i(0, -1)],
+	[Equipment.Weapon.SPEAR, Equipment.Armor.LEATHER, Equipment.Shield.ROUND, Vector2i(1, -1)],
+	[Equipment.Weapon.BOW, Equipment.Armor.LEATHER, Equipment.Shield.NONE, Vector2i(-1, -2)],
+	[Equipment.Weapon.BOW, Equipment.Armor.NONE, Equipment.Shield.NONE, Vector2i(1, -2)],
+]
 const WORKERS_PER_PLAYER := 8
 ## Resource clusters around each base, in cells from the base centre:
 ## [type, nodes]. Players start with no buildings and place their camps.
@@ -85,17 +93,21 @@ func _add_player(peer_id: int) -> void:
 			node.position = NavGrid.centre_of(base + offset)
 			resources.add_child(node, true)
 
-	# Soldiers and workers start in the middle of the base.
-	for i in SOLDIERS_PER_PLAYER:
-		_spawn_unit(UNIT_SCENE, peer_id, team, NavGrid.centre_of(base + Vector2i(i - 1, -1)))
+	# Troops and workers start in the middle of the base.
+	for loadout: Array in STARTING_TROOPS:
+		_spawn_unit(UNIT_SCENE, peer_id, team, NavGrid.centre_of(base + loadout[3]), loadout)
 	for i in WORKERS_PER_PLAYER:
 		var cell := base + Vector2i(i - WORKERS_PER_PLAYER / 2, 1)
 		_spawn_unit(WORKER_SCENE, peer_id, team, NavGrid.centre_of(cell))
 	_send_stock(peer_id)
 
 
-func _spawn_unit(scene: PackedScene, peer_id: int, team: int, pos: Vector2) -> Unit:
+## `loadout` ([weapon, armour, shield, ...]) equips a troop before it spawns,
+## so clients get it with the spawn.
+func _spawn_unit(scene: PackedScene, peer_id: int, team: int, pos: Vector2, loadout: Array = []) -> Unit:
 	var unit: Unit = scene.instantiate()
+	if not loadout.is_empty():
+		unit.equip(loadout[0], loadout[1], loadout[2])
 	unit.owner_peer = peer_id
 	unit.team = team
 	unit.hp = unit.max_hp()
