@@ -2,7 +2,7 @@ class_name Camp
 extends Building
 ## A gathering camp for one resource type (lumber camp, quarry, mine, food
 ## gatherer). Workers drop what they collect inside it, and it stays here
-## until a cart hauls it to the storage (next PR). Whoever gets inside can
+## until a cart hauls it to the storage. Whoever gets inside can
 ## take it: that's how stealing works.
 
 const ANY := -1
@@ -36,6 +36,16 @@ func store(type: ResourceNode.Type, amount: int) -> void:
 	var s := stored.duplicate()
 	s[type] += amount
 	stored = s
+
+
+## Server only. Removes up to `amount` of `type`, returns how much.
+func take(type: ResourceNode.Type, amount: int) -> int:
+	var taken := mini(amount, stored[type])
+	if taken > 0:
+		var s := stored.duplicate()
+		s[type] -= taken
+		stored = s
+	return taken
 
 
 func total() -> int:

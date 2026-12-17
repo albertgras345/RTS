@@ -36,8 +36,8 @@ The current build is a networked prototype. Each player starts with 8 workers an
 | Right click (enemy) | Attack that unit |
 | Right click (tree, rock, bush, metal vein) | Workers gather it; others walk there |
 | Right click (enemy wall or door) | Attack that block (doors are weaker) |
-| Right click (your camp) | Workers bring in what they carry |
-| Right click (your unfinished or damaged building) | Workers build or repair it |
+| Right click (inside your storage, or a camp for that resource) | Workers drop what they carry now, then stay idle |
+| Right click (a wall block of your unfinished or damaged building) | Workers build or repair it |
 | Build menu button, then left click | Place a building (Shift+click to place more, right click or Esc to cancel) |
 | WASD / arrows | Pan camera |
 | Mouse wheel | Zoom |

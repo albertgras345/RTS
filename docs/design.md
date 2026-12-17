@@ -11,6 +11,8 @@ Realistic medieval. No magic or fantasy creatures. Placeholder art is drawn in c
 - Build menu at the bottom: lumber camp, quarry, mine, food gatherer, storage. **Everything is free for now.**
 - Buildings are prefabs (a fixed shape of blocks per type) placed pick-and-place on the grid. The ghost is green if it fits: inside the map, one free cell from other buildings, no resource inside.
 - Placing creates a **blueprint**. Workers selected when you place it (or sent with right-click) build it **block by block** (0.5 s per block for one worker). Each block fills up and becomes solid when done, and anyone standing in it is moved out. The same order repairs damaged or broken blocks.
+- When a camp is finished, the workers who built it start gathering that camp's resource.
+- **Forced drop-off:** right-click inside your storage or a camp for that resource with workers selected. They drop what they carry, even a partial load, and then stand idle. (Clicking a wall block of your own building means build/repair.)
 - A building only works once every block has stood (camps take goods, storage will spawn its cart).
 - **Players start with no buildings**, only 8 workers and 3 soldiers next to their resource clusters.
 

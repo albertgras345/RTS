@@ -258,19 +258,12 @@ func _order(point: Vector2) -> void:
 		request_attack.rpc_id(1, names, enemy.name)
 		return
 	var building := _building_at(point)
-	if building and building.owner_peer != multiplayer.get_unique_id():
-		var block := building.block_at(point)
-		if building.is_block_standing(block):
-			request_attack_block.rpc_id(1, names, building.name, block)
-			return
-	if building and building.owner_peer == multiplayer.get_unique_id() and building.needs_work():
-		request_build.rpc_id(1, names, building.name)
+	if building:
+		request_building_order.rpc_id(1, names, building.name, point)
 		return
 	var resource := _resource_at(point)
 	if resource:
 		request_gather.rpc_id(1, names, resource.name)
-	elif building is Camp and building.owner_peer == multiplayer.get_unique_id():
-		request_return_cargo.rpc_id(1, names)
 	else:
 		request_move.rpc_id(1, names, point)
 
@@ -360,28 +353,46 @@ func request_gather(unit_names: PackedStringArray, resource_name: String) -> voi
 			unit.command_move(node.position)
 
 
-## Runs on the server. Only the sender's units, only against an enemy
-## building's standing block.
+## Runs on the server. Right click on a building: each unit does what fits
+## it and where the click landed.
+##  - Enemy building: soldiers and workers hit the block clicked (or walk in
+##    through a breach); carts make a priority pickup from a camp.
+##  - Own building: workers build/repair when a block was clicked or it is
+##    unfinished, or drop their load when the inside was clicked; carts pick
+##    up from a camp or go home to the storage; soldiers walk there.
 @rpc("any_peer", "call_local", "reliable")
-func request_attack_block(unit_names: PackedStringArray, building_name: String, index: int) -> void:
+func request_building_order(unit_names: PackedStringArray, building_name: String, point: Vector2) -> void:
 	if not multiplayer.is_server():
 		return
 	var building := buildings.get_node_or_null(NodePath(building_name)) as Building
-	if building == null or not building.is_block_standing(index):
+	if building == null:
 		return
+	var block := building.block_at(point)
+	var inside := building.interior_rect().has_point(point)
 	for unit in _owned_units(unit_names):
-		if unit.owner_peer != building.owner_peer:
-			unit.command_attack_block(building, index)
-
-
-## Runs on the server. Selected workers carry their load into the camp.
-@rpc("any_peer", "call_local", "reliable")
-func request_return_cargo(unit_names: PackedStringArray) -> void:
-	if not multiplayer.is_server():
-		return
-	for unit in _owned_units(unit_names):
-		if unit is Worker:
-			(unit as Worker).command_return_cargo()
+		var own := unit.owner_peer == building.owner_peer
+		if unit.has_method("command_pickup"):
+			if building is Camp:
+				unit.command_pickup(building)
+			elif own and building is Storage:
+				unit.command_go_home()
+			else:
+				unit.command_move(point)
+		elif not own:
+			if building.is_block_standing(block):
+				unit.command_attack_block(building, block)
+			else:
+				unit.command_move(point)
+		elif unit is Worker:
+			var worker := unit as Worker
+			if inside and worker.can_drop_in(building):
+				worker.command_drop_off(building)
+			elif building.needs_work() and (block != -1 or not building.is_complete):
+				worker.command_build(building)
+			else:
+				worker.command_move(point)
+		else:
+			unit.command_move(point)
 
 
 ## Runs on the server. Places a blueprint; the sender's selected workers
@@ -396,20 +407,9 @@ func request_place(type_id: int, origin: Vector2i, unit_names: PackedStringArray
 	if not _teams.has(sender) or not can_place(type_id, origin):
 		return
 	var building := BuildingTypes.instantiate(type_id, origin, sender, _teams[sender])
+	if building is Storage:
+		(building as Storage).received.connect(add_stock)
 	buildings.add_child(building, true)
 	for unit in _owned_units(unit_names):
 		if unit is Worker:
-			(unit as Worker).command_build(building)
-
-
-## Runs on the server. The sender's workers build or repair their building.
-@rpc("any_peer", "call_local", "reliable")
-func request_build(unit_names: PackedStringArray, building_name: String) -> void:
-	if not multiplayer.is_server():
-		return
-	var building := buildings.get_node_or_null(NodePath(building_name)) as Building
-	if building == null:
-		return
-	for unit in _owned_units(unit_names):
-		if unit is Worker and unit.owner_peer == building.owner_peer:
 			(unit as Worker).command_build(building)
