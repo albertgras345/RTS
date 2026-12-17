@@ -73,7 +73,7 @@ func _unhandled_input(event: InputEvent) -> void:
 				overlay.clear()
 				_select(_drag_start, get_global_mouse_position(), mb.shift_pressed)
 		elif mb.button_index == MOUSE_BUTTON_RIGHT and mb.pressed:
-			_order_move(get_global_mouse_position())
+			_order(get_global_mouse_position())
 	elif event is InputEventMouseMotion and _dragging:
 		overlay.show_rect(_drag_start, get_global_mouse_position())
 
@@ -92,13 +92,31 @@ func _select(from: Vector2, to: Vector2, add: bool) -> void:
 			unit.selected = false
 
 
-func _order_move(point: Vector2) -> void:
+## Right click: attack the enemy under the cursor, or move there.
+func _order(point: Vector2) -> void:
+	var names := _selected_names()
+	if names.is_empty():
+		return
+	var enemy := _enemy_at(point)
+	if enemy:
+		request_attack.rpc_id(1, names, enemy.name)
+	else:
+		request_move.rpc_id(1, names, point)
+
+
+func _selected_names() -> PackedStringArray:
 	var names: PackedStringArray = []
 	for unit: Unit in units.get_children():
 		if unit.selected and unit.is_mine():
 			names.append(unit.name)
-	if not names.is_empty():
-		request_move.rpc_id(1, names, point)
+	return names
+
+
+func _enemy_at(point: Vector2) -> Unit:
+	for unit: Unit in units.get_children():
+		if not unit.is_mine() and unit.position.distance_to(point) <= CLICK_RADIUS:
+			return unit
+	return null
 
 
 ## Runs on the server. Never trust the client: only move units it owns.
@@ -106,17 +124,36 @@ func _order_move(point: Vector2) -> void:
 func request_move(unit_names: PackedStringArray, point: Vector2) -> void:
 	if not multiplayer.is_server():
 		return
-	var sender := multiplayer.get_remote_sender_id()
-	if sender == 0:
-		sender = 1
-	var ordered: Array[Unit] = []
-	for unit_name in unit_names:
-		var unit := units.get_node_or_null(NodePath(unit_name)) as Unit
-		if unit and unit.owner_peer == sender:
-			ordered.append(unit)
+	var ordered := _owned_units(unit_names)
 	# Simple grid formation around the clicked point.
 	var columns := ceili(sqrt(ordered.size()))
 	for i in ordered.size():
 		var offset := Vector2(i % columns, i / columns) * 30.0
 		offset -= Vector2(columns - 1, (ordered.size() - 1) / columns) * 15.0
 		ordered[i].command_move(point + offset)
+
+
+## Runs on the server. Only the sender's own units, only against an enemy.
+@rpc("any_peer", "call_local", "reliable")
+func request_attack(unit_names: PackedStringArray, target_name: String) -> void:
+	if not multiplayer.is_server():
+		return
+	var target := units.get_node_or_null(NodePath(target_name)) as Unit
+	if target == null:
+		return
+	for unit in _owned_units(unit_names):
+		if unit.is_enemy_of(target):
+			unit.command_attack(target)
+
+
+## Server only: the named units that belong to whoever sent the current RPC.
+func _owned_units(unit_names: PackedStringArray) -> Array[Unit]:
+	var sender := multiplayer.get_remote_sender_id()
+	if sender == 0:
+		sender = 1
+	var owned: Array[Unit] = []
+	for unit_name in unit_names:
+		var unit := units.get_node_or_null(NodePath(unit_name)) as Unit
+		if unit and unit.owner_peer == sender and not unit.is_queued_for_deletion():
+			owned.append(unit)
+	return owned

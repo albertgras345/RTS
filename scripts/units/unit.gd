@@ -1,11 +1,20 @@
 class_name Unit
 extends Node2D
-## One unit. Only the server moves it; position is replicated to clients by
-## the MultiplayerSynchronizer in unit.tscn. Placeholder art is drawn in
-## _draw() until real sprites land in assets/sprites/.
+## One unit. Only the server moves it, fights with it and kills it; position
+## and hp are replicated to clients by the MultiplayerSynchronizer in
+## unit.tscn. Placeholder art is drawn in _draw() until real sprites land in
+## assets/sprites/.
 
 const SPEED := 140.0
 const RADIUS := 12.0
+const MAX_HP := 100
+const DAMAGE := 10
+const ATTACK_RANGE := 48.0
+const ATTACK_COOLDOWN := 0.8
+## Idle units attack enemies that come this close.
+const AGGRO_RANGE := 140.0
+const ARRIVE_DISTANCE := 4.0
+const HIT_FLASH_TIME := 0.12
 const TEAM_COLOURS: Array[Color] = [
 	Color("4fa3e0"), Color("e0604f"), Color("6fcf5f"), Color("e0c84f"),
 	Color("b06fe0"), Color("4fe0d0"), Color("e08f4f"), Color("d0d0d0"),
@@ -23,38 +32,131 @@ const TEAM_COLOURS: Array[Color] = [
 		team = value
 		queue_redraw()
 
+@export var hp: int = MAX_HP:
+	set(value):
+		hp = value
+		queue_redraw()
+
 ## Local only: whether this player has the unit selected.
 var selected := false:
 	set(value):
 		selected = value
 		queue_redraw()
 
-var _target := Vector2.ZERO
+# Server-only state.
+var _move_target := Vector2.ZERO
 var _moving := false
+var _attack_target: Unit = null
+var _cooldown := 0.0
+
+# Local visual state (every peer).
+var _flash_to := Vector2.ZERO
+var _flash_time := 0.0
 
 
 func _ready() -> void:
-	_target = position
+	add_to_group("units")
+	_move_target = position
 	queue_redraw()
+
+
+func _process(delta: float) -> void:
+	if _flash_time > 0.0:
+		_flash_time -= delta
+		queue_redraw()
 
 
 func _physics_process(delta: float) -> void:
 	if not multiplayer.is_server():
 		return
-	if _moving:
-		position = position.move_toward(_target, SPEED * delta)
-		if position.is_equal_approx(_target):
+	_cooldown = maxf(_cooldown - delta, 0.0)
+
+	if not is_instance_valid(_attack_target) or _attack_target.is_queued_for_deletion():
+		_attack_target = null
+	if _attack_target == null and not _moving:
+		_attack_target = _find_enemy_in(AGGRO_RANGE)
+
+	if _attack_target:
+		var dist := position.distance_to(_attack_target.position)
+		if dist > ATTACK_RANGE:
+			position = position.move_toward(_attack_target.position, SPEED * delta)
+		elif _cooldown == 0.0:
+			_strike(_attack_target)
+	elif _moving:
+		position = position.move_toward(_move_target, SPEED * delta)
+		if position.distance_to(_move_target) <= ARRIVE_DISTANCE:
 			_moving = false
 
+	_separate()
 
-## Server only: order the unit to walk to a point.
+
+## Server only: walk to a point, ignoring enemies on the way.
 func command_move(point: Vector2) -> void:
-	_target = point
+	_attack_target = null
+	_move_target = point
 	_moving = true
+
+
+## Server only: chase and attack a unit.
+func command_attack(target: Unit) -> void:
+	_moving = false
+	_attack_target = target
+
+
+## Server only.
+func take_damage(amount: int, attacker: Unit) -> void:
+	hp -= amount
+	if hp <= 0:
+		queue_free()  # MultiplayerSpawner removes it on every client.
+		return
+	if _attack_target == null and not _moving and is_instance_valid(attacker):
+		_attack_target = attacker
 
 
 func is_mine() -> bool:
 	return owner_peer == multiplayer.get_unique_id()
+
+
+func is_enemy_of(other: Unit) -> bool:
+	return other.owner_peer != owner_peer
+
+
+func _strike(target: Unit) -> void:
+	_cooldown = ATTACK_COOLDOWN
+	_show_attack.rpc(target.position)
+	target.take_damage(DAMAGE, self)
+
+
+func _find_enemy_in(radius: float) -> Unit:
+	var best: Unit = null
+	var best_dist := radius
+	for other: Unit in get_tree().get_nodes_in_group("units"):
+		if other == self or not is_enemy_of(other) or other.is_queued_for_deletion():
+			continue
+		var dist := position.distance_to(other.position)
+		if dist <= best_dist:
+			best = other
+			best_dist = dist
+	return best
+
+
+## Push apart from overlapping units so groups don't stack on one point.
+func _separate() -> void:
+	for other: Unit in get_tree().get_nodes_in_group("units"):
+		if other == self:
+			continue
+		var away := position - other.position
+		var dist := away.length()
+		if dist < RADIUS * 2.0 and dist > 0.01:
+			position += away / dist * (RADIUS * 2.0 - dist) * 0.5
+
+
+## Visual only, sent by the server to everyone.
+@rpc("authority", "call_local", "unreliable")
+func _show_attack(target_position: Vector2) -> void:
+	_flash_to = target_position
+	_flash_time = HIT_FLASH_TIME
+	queue_redraw()
 
 
 func _draw() -> void:
@@ -63,3 +165,16 @@ func _draw() -> void:
 	draw_arc(Vector2.ZERO, RADIUS, 0.0, TAU, 24, colour.darkened(0.5), 2.0)
 	if selected:
 		draw_arc(Vector2.ZERO, RADIUS + 5.0, 0.0, TAU, 32, Color.WHITE, 2.0)
+	if hp < MAX_HP or selected:
+		_draw_health_bar()
+	if _flash_time > 0.0:
+		draw_line(Vector2.ZERO, to_local(_flash_to), Color(1, 0.95, 0.6), 2.0)
+
+
+func _draw_health_bar() -> void:
+	var width := RADIUS * 2.4
+	var top_left := Vector2(-width / 2.0, -RADIUS - 10.0)
+	var ratio := clampf(float(hp) / MAX_HP, 0.0, 1.0)
+	draw_rect(Rect2(top_left, Vector2(width, 4)), Color(0, 0, 0, 0.7))
+	var bar_colour := Color("6fcf5f") if ratio > 0.5 else (Color("e0c84f") if ratio > 0.25 else Color("e0604f"))
+	draw_rect(Rect2(top_left, Vector2(width * ratio, 4)), bar_colour)
