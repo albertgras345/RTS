@@ -1,8 +1,15 @@
 class_name Camp
 extends Building
-## A gathering camp. Workers drop what they collect inside it, and it stays
-## here until a cart hauls it to the storage (next PR). Whoever gets inside
-## can take it: that's how stealing works.
+## A gathering camp for one resource type (lumber camp, quarry, mine, food
+## gatherer). Workers drop what they collect inside it, and it stays here
+## until a cart hauls it to the storage (next PR). Whoever gets inside can
+## take it: that's how stealing works.
+
+const ANY := -1
+const KIND_NAMES: Array[String] = ["Lumber camp", "Quarry", "Food gatherer", "Mine"]
+
+## The ResourceNode.Type this camp takes, or ANY.
+@export var accepts: int = ANY
 
 ## Amount held per ResourceNode.Type. Replicated.
 @export var stored := PackedInt32Array():
@@ -20,6 +27,10 @@ func _ready() -> void:
 	super()
 
 
+func accepts_type(type: ResourceNode.Type) -> bool:
+	return accepts == ANY or accepts == type
+
+
 ## Server only.
 func store(type: ResourceNode.Type, amount: int) -> void:
 	var s := stored.duplicate()
@@ -35,6 +46,9 @@ func total() -> int:
 
 
 func _draw_contents(inner: Rect2) -> void:
+	if accepts != ANY:
+		# Tint the floor with the resource colour so camps are easy to tell apart.
+		draw_rect(inner, Color(ResourceNode.TYPE_COLOURS[accepts], 0.35))
 	# A small heap per resource type, growing with the amount.
 	var slot := inner.size.x / ResourceNode.TYPE_NAMES.size()
 	for type in stored.size():

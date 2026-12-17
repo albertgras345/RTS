@@ -2,7 +2,7 @@
 
 Top-down 2D multiplayer RTS made with Godot 4.8.
 
-The current build is a networked prototype. Each player starts with a walled camp (wall blocks and a door), 4 workers inside it, 3 soldiers at the door, and trees, rocks, berry bushes and metal veins nearby. Workers gather and carry the goods into the camp; soldiers fight. Your units go in and out through your door; enemies have to break the door or a wall first. Units walk around walls. The resource count is shown top left. The host's server decides everything, and the clients see the positions it sends.
+The current build is a networked prototype. Each player starts with four walled camps (wall blocks and a door): a lumber camp, a quarry, a mine and a food gatherer, each next to its resource, plus 4 workers and 3 soldiers in the middle of the base. The map is 1920 x 1080 and the camera starts on your base. Around the camps are trees, rocks, berry bushes and metal veins. Workers gather and carry the goods into the matching camp; soldiers fight. Your units go in and out through your door; enemies have to break the door or a wall first. Units walk around walls. The resource count is shown top left. The host's server decides everything, and the clients see the positions it sends.
 
 ## Setup (each PC, Windows)
 

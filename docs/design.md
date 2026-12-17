@@ -17,7 +17,7 @@ Buildings are **walled enclosures**, not solid blocks: a rectangle of wall block
 
 ## Economy (logistics chain)
 
-1. **Workers** gather from resource nodes (trees -> wood, rocks -> stone, berry bushes -> food, veins -> metal), carry up to 10 units at a time and drop them **inside** the nearest own **camp**. Goods stay in the camp. *Implemented.*
+1. **Workers** gather from resource nodes (trees -> wood, rocks -> stone, berry bushes -> food, veins -> metal), carry up to 10 units at a time and drop them **inside** the nearest own camp **for that resource**: lumber camp (wood), quarry (stone), mine (metal), food gatherer (food). Each base starts with one of each next to its resource cluster. Goods stay in the camp. *Implemented.*
 2. **Storage + cart** (next PR): building a storage spawns a **cart** in its centre after 2 s. The cart loops on its own: own camps -> storage. You can order a **priority pickup** from any camp, own or enemy (stealing), after which it returns to its loop. Resources only count as spendable once they are in the storage.
 3. From the warehouse, goods go to **production buildings**: crafting, troop production, refining (e.g. metal ore -> iron). *Later.*
 

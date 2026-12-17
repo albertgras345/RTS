@@ -1,7 +1,7 @@
 class_name Worker
 extends Unit
 ## Gathers from a ResourceNode, carries up to CAPACITY, walks it into the
-## nearest own Camp and goes back for more. Weak in a fight and never
+## nearest own Camp that takes that resource and goes back for more. Weak in a fight and never
 ## starts one. All of the job logic runs on the server.
 
 signal deposited(peer_id: int, type: ResourceNode.Type, amount: int)
@@ -149,7 +149,8 @@ func _nearest_camp() -> Camp:
 	var best: Camp = null
 	var best_dist := INF
 	for camp: Camp in get_tree().get_nodes_in_group("camps"):
-		if camp.owner_peer != owner_peer or camp.is_queued_for_deletion():
+		if camp.owner_peer != owner_peer or camp.is_queued_for_deletion() \
+				or not camp.accepts_type(carried_type):
 			continue
 		var dist := position.distance_to(camp.centre())
 		if dist < best_dist:

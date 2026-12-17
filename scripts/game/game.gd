@@ -11,20 +11,22 @@ const UNIT_SCENE := preload("res://scenes/units/unit.tscn")
 const WORKER_SCENE := preload("res://scenes/units/worker.tscn")
 const RESOURCE_SCENE := preload("res://scenes/economy/resource_node.tscn")
 const CAMP_SCENE := preload("res://scenes/buildings/camp.tscn")
-const CAMP_SIZE := Vector2i(6, 5)
+const CAMP_SIZE := Vector2i(4, 4)
 const SOLDIERS_PER_PLAYER := 3
 const WORKERS_PER_PLAYER := 4
-## Resource layout around each base: [type, offset from the base].
-const BASE_RESOURCES := [
-	[ResourceNode.Type.WOOD, Vector2(-110, -70)], [ResourceNode.Type.WOOD, Vector2(-80, -100)],
-	[ResourceNode.Type.WOOD, Vector2(-130, -30)], [ResourceNode.Type.WOOD, Vector2(-50, -120)],
-	[ResourceNode.Type.STONE, Vector2(120, -80)], [ResourceNode.Type.STONE, Vector2(150, -40)],
-	[ResourceNode.Type.FOOD, Vector2(-100, 90)], [ResourceNode.Type.FOOD, Vector2(-60, 115)],
-	[ResourceNode.Type.METAL, Vector2(130, 70)], [ResourceNode.Type.METAL, Vector2(160, 105)],
+## Each base has one camp per resource, each next to its resource cluster.
+## Offsets are in cells from the base centre: [type, camp origin, nodes].
+const BASE_LAYOUT := [
+	[ResourceNode.Type.WOOD, Vector2i(-8, -7),
+			[Vector2i(-10, -8), Vector2i(-11, -5), Vector2i(-9, -10), Vector2i(-6, -10)]],
+	[ResourceNode.Type.STONE, Vector2i(4, -7), [Vector2i(10, -8), Vector2i(10, -5)]],
+	[ResourceNode.Type.METAL, Vector2i(4, 3), [Vector2i(10, 4), Vector2i(10, 7)]],
+	[ResourceNode.Type.FOOD, Vector2i(-8, 3), [Vector2i(-11, 4), Vector2i(-11, 7)]],
 ]
-const SPAWN_POINTS: Array[Vector2] = [
-	Vector2(200, 200), Vector2(1080, 520), Vector2(1080, 200), Vector2(200, 520),
-	Vector2(640, 120), Vector2(640, 600), Vector2(120, 360), Vector2(1160, 360),
+## Base centres in cells. The layout spans about 22 x 18 cells.
+const SPAWN_CELLS: Array[Vector2i] = [
+	Vector2i(14, 11), Vector2i(65, 33), Vector2i(65, 11), Vector2i(14, 33),
+	Vector2i(40, 11), Vector2i(40, 33),
 ]
 const CLICK_RADIUS := 16.0
 const DRAG_THRESHOLD := 6.0
@@ -33,6 +35,7 @@ const DRAG_THRESHOLD := 6.0
 @onready var resources: Node2D = $Resources
 @onready var buildings: Node2D = $Buildings
 @onready var overlay: SelectionOverlay = $SelectionOverlay
+@onready var camera: Camera2D = $Camera
 
 ## Server only: peer id -> team slot.
 var _teams: Dictionary[int, int] = {}
@@ -40,6 +43,24 @@ var _teams: Dictionary[int, int] = {}
 var _stock: Dictionary[int, PackedInt32Array] = {}
 var _drag_start := Vector2.ZERO
 var _dragging := false
+
+
+var _camera_placed := false
+
+
+func _ready() -> void:
+	buildings.child_entered_tree.connect(_on_building_added)
+
+
+## Centre the camera on our base the first time one of our buildings appears.
+func _on_building_added(node: Node) -> void:
+	if _camera_placed:
+		return
+	await get_tree().process_frame
+	var building := node as Building
+	if is_instance_valid(building) and building.owner_peer == multiplayer.get_unique_id() and not _camera_placed:
+		_camera_placed = true
+		camera.position = building.centre()
 
 
 ## Called by main.gd on the host once the server is up.
@@ -55,29 +76,28 @@ func _add_player(peer_id: int) -> void:
 	var empty := PackedInt32Array()
 	empty.resize(ResourceNode.TYPE_NAMES.size())
 	_stock[peer_id] = empty
-	var base := SPAWN_POINTS[team % SPAWN_POINTS.size()]
+	var base := SPAWN_CELLS[team % SPAWN_CELLS.size()]
 
-	# Camp centred on the base, snapped to the grid. Door faces down.
-	var origin := NavGrid.cell_of(base) - Vector2i(CAMP_SIZE.x / 2, CAMP_SIZE.y / 2)
-	var camp: Camp = CAMP_SCENE.instantiate()
-	camp.owner_peer = peer_id
-	camp.team = team
-	camp.size_cells = CAMP_SIZE
-	camp.position = Vector2(origin) * NavGrid.CELL
-	buildings.add_child(camp, true)
+	# One camp per resource type, door facing down, with its nodes nearby.
+	for entry: Array in BASE_LAYOUT:
+		var camp: Camp = CAMP_SCENE.instantiate()
+		camp.owner_peer = peer_id
+		camp.team = team
+		camp.size_cells = CAMP_SIZE
+		camp.accepts = entry[0]
+		camp.position = Vector2(base + entry[1]) * NavGrid.CELL
+		buildings.add_child(camp, true)
+		for offset: Vector2i in entry[2]:
+			var node: ResourceNode = RESOURCE_SCENE.instantiate()
+			node.type = entry[0]
+			node.position = NavGrid.centre_of(base + offset)
+			resources.add_child(node, true)
 
-	for entry: Array in BASE_RESOURCES:
-		var node: ResourceNode = RESOURCE_SCENE.instantiate()
-		node.type = entry[0]
-		node.position = base + entry[1]
-		resources.add_child(node, true)
-
-	# Soldiers wait outside the door, workers start inside the camp.
+	# Soldiers and workers start in the middle of the base.
 	for i in SOLDIERS_PER_PLAYER:
-		var cell := origin + Vector2i(CAMP_SIZE.x / 2 - 1 + i, CAMP_SIZE.y + 1)
-		_spawn_unit(UNIT_SCENE, peer_id, team, NavGrid.centre_of(cell))
+		_spawn_unit(UNIT_SCENE, peer_id, team, NavGrid.centre_of(base + Vector2i(i - 1, -1)))
 	for i in WORKERS_PER_PLAYER:
-		var cell := origin + Vector2i(1 + i % (CAMP_SIZE.x - 2), 1 + i / (CAMP_SIZE.x - 2))
+		var cell := base + Vector2i(i - 2, 1)
 		var worker: Worker = _spawn_unit(WORKER_SCENE, peer_id, team, NavGrid.centre_of(cell))
 		worker.deposited.connect(_on_deposited)
 	_send_stock(peer_id)
@@ -124,7 +144,7 @@ func _remove_player(peer_id: int) -> void:
 
 func _free_team() -> int:
 	var used := _teams.values()
-	for slot in SPAWN_POINTS.size():
+	for slot in SPAWN_CELLS.size():
 		if slot not in used:
 			return slot
 	return _teams.size()

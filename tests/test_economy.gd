@@ -2,7 +2,8 @@ extends SceneTree
 ## Headless economy test, no network (offline peer = server).
 ## Run: godot --headless --path . -s tests/test_economy.gd
 ## A worker harvests a tree and walks the wood into its camp (through the
-## door), twice. The enemy camp next to the tree must be ignored.
+## door), twice. The enemy camp next to the tree must be ignored, and so
+## must our own quarry nearby (it only takes stone).
 
 const WORKER_SCENE := preload("res://scenes/units/worker.tscn")
 const RESOURCE_SCENE := preload("res://scenes/economy/resource_node.tscn")
@@ -16,6 +17,7 @@ var _wrong_owner := false
 var _tree: ResourceNode
 var _enemy_camp: Camp
 var _camp: Camp
+var _quarry: Camp
 
 
 func _initialize() -> void:
@@ -26,7 +28,12 @@ func _initialize() -> void:
 	world.add_child(nav)
 
 	_camp = _make_camp(1, Vector2i(2, 2))
+	_camp.accepts = ResourceNode.Type.WOOD
 	world.add_child(_camp, true)
+
+	_quarry = _make_camp(1, Vector2i(18, 1))
+	_quarry.accepts = ResourceNode.Type.STONE
+	world.add_child(_quarry, true)
 
 	# Closer to the tree, but not ours: must be ignored.
 	_enemy_camp = _make_camp(2, Vector2i(10, 6))
@@ -76,6 +83,8 @@ func _process(_delta: float) -> bool:
 		failures.append("camp should hold %d wood, holds %d" % [_deposited, _camp.stored[ResourceNode.Type.WOOD]])
 	if _enemy_camp.total() != 0:
 		failures.append("enemy camp received resources")
+	if _quarry.total() != 0:
+		failures.append("wood went into the quarry")
 	if is_instance_valid(_tree) and _tree.amount > ResourceNode.START_AMOUNT[0] - Worker.CAPACITY * 2:
 		failures.append("tree was not depleted by what was carried")
 	if failures.is_empty():
