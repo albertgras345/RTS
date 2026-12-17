@@ -57,12 +57,12 @@ func start_server() -> void:
 	_add_player(1)
 
 
-## Server only: adds a computer opponent with its own base and units.
+## Server only: adds a computer opponent (StrategicAI) with its own base and units.
 func add_ai_player() -> void:
 	if not multiplayer.is_server() or _teams.has(AI_PEER_ID):
 		return
 	_add_player(AI_PEER_ID)
-	var ai := AIPlayer.new()
+	var ai := StrategicAI.new()
 	ai.name = "AI"
 	ai.peer_id = AI_PEER_ID
 	ai.base = SPAWN_POINTS[_teams[AI_PEER_ID] % SPAWN_POINTS.size()]

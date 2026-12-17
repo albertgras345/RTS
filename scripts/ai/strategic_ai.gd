@@ -1,8 +1,13 @@
-class_name AIPlayer
+class_name StrategicAI
 extends Node
-## A computer opponent. Lives only on the server and gives its units the same
-## server-side orders a player's requests would (command_move, command_attack,
-## command_gather), so it follows the same rules.
+## Strategic AI: a computer-controlled enemy player. It decides what the whole
+## side does (gather, defend, attack), like a human player giving orders.
+## How each troop then fights (who to hit, keeping distance...) is not
+## decided here: that is the tactical AI every troop has, whoever owns it.
+##
+## Lives only on the server and gives its units the same server-side orders a
+## player's requests would (command_move, command_attack, command_gather), so
+## it follows the same rules.
 ##
 ## Behaviour, re-evaluated every THINK_INTERVAL seconds:
 ## - Idle workers gather, spread over the resource types.

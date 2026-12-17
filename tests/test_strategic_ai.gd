@@ -1,13 +1,12 @@
 extends SceneTree
 ## Headless AI test, no network (offline peer = server).
-## Run: godot --headless --path . -s tests/test_ai.gd
-## An AI base with workers, soldiers and an archer:
+## Run: godot --headless --path . -s tests/test_strategic_ai.gd
+## A strategic AI base with workers, swordsmen and a bowman:
 ## - its workers gather and deposit on their own,
 ## - its army kills an enemy soldier standing near the base (out of aggro range),
 ## - once aggressive, its army hunts down an enemy far away.
 
 const UNIT_SCENE := preload("res://scenes/units/unit.tscn")
-const ARCHER_SCENE := preload("res://scenes/units/archer.tscn")
 const WORKER_SCENE := preload("res://scenes/units/worker.tscn")
 const RESOURCE_SCENE := preload("res://scenes/economy/resource_node.tscn")
 const STOCKPILE_SCENE := preload("res://scenes/buildings/stockpile.tscn")
@@ -40,14 +39,15 @@ func _initialize() -> void:
 		worker.deposited.connect(func(_p: int, _t: ResourceNode.Type, _a: int) -> void: _deposits += 1)
 	for i in 2:
 		_spawn(UNIT_SCENE, AI_PEER, Vector2(50 + i * 28, 50))
-	_spawn(ARCHER_SCENE, AI_PEER, Vector2(64, 78))
+	var bowman := _spawn(UNIT_SCENE, AI_PEER, Vector2(64, 78))
+	bowman.equip(Equipment.Weapon.BOW, Equipment.Armor.LEATHER, Equipment.Shield.NONE)
 
 	# Inside DEFEND_RADIUS of the base but outside every AI unit's aggro range.
 	_intruder = _spawn(UNIT_SCENE, ENEMY_PEER, Vector2(0, -280))
 	# Far from the base: only an aggressive AI goes after it.
 	_far_enemy = _spawn(WORKER_SCENE, ENEMY_PEER, Vector2(900, 0))
 
-	var ai := AIPlayer.new()
+	var ai := StrategicAI.new()
 	ai.peer_id = AI_PEER
 	ai.base = Vector2.ZERO
 	ai.attack_after = 4.0
@@ -79,9 +79,9 @@ func _process(_delta: float) -> bool:
 	if not far_dead:
 		failures.append("aggressive AI army did not hunt down the far enemy")
 	if failures.is_empty():
-		print("test_ai: PASS (%d frames, %d deposits)" % [_frames, _deposits])
+		print("test_strategic_ai: PASS (%d frames, %d deposits)" % [_frames, _deposits])
 	else:
 		for f in failures:
-			printerr("test_ai: FAIL: ", f)
+			printerr("test_strategic_ai: FAIL: ", f)
 	quit(0 if failures.is_empty() else 1)
 	return true

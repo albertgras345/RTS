@@ -52,9 +52,12 @@ Each player starts with 4 workers and 5 troops: 2 sword + leather + shield, 1 sp
 - Units walk round trees, rocks, bushes, veins and stockpiles (grid A* built per order, then smoothed into straight legs). Open ground costs nothing: if the straight line is clear they just walk it.
 - A group sent somewhere forms up facing the way it travelled: melee in front, ranged behind, workers at the back. Units keep their left/right order so they don't cross.
 
-## Computer opponent
+## AI
 
-"Play vs AI" in the lobby (or `-- --ai`) hosts a match with one AI player. It runs only on the server and gives the same orders a player would. Every second: idle workers gather (spread over the resource types), the army defends if an enemy comes within 320 px of its base, waits at a rally point for the first 90 s, then hunts the nearest enemy. No production or retreating yet.
+Two separate layers:
+
+- **Strategic AI** (`scripts/ai/strategic_ai.gd`): a computer-controlled enemy *player*. It gives orders to its side like a human would. "Play vs AI" in the lobby (or `-- --ai`) hosts a match against one. Every second: idle workers gather (spread over the resource types), the army defends if an enemy comes within 320 px of its base, waits at a rally point for the first 90 s, then hunts the nearest enemy. No production or retreating yet.
+- **Tactical AI**: how each *troop* carries out an order or fights on its own (who to hit, keeping distance, surrounding). Every troop has it, whether a human or the strategic AI owns it.
 
 ## Open questions
 
