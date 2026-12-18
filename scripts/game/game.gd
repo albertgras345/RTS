@@ -109,6 +109,10 @@ const NO_CELL := Vector2i(-1, -1)
 var match_over := false
 ## Local: this player lost but the match goes on for the others.
 var is_out := false
+## Server only: per player, the gear tier unlocked per Gear.Track.
+var _tiers: Dictionary[int, PackedInt32Array] = {}
+## Local: this player's unlocked gear tiers per Gear.Track.
+var _my_tiers := PackedInt32Array([Gear.BASE_TIER, Gear.BASE_TIER])
 ## Server only: players who lost (king killed, surrendered or left).
 var _defeated: Array[int] = []
 
@@ -286,14 +290,65 @@ func _on_storage_taken(peer_id: int, type: ResourceNode.Type, amount: int) -> vo
 
 
 ## Server only: the highest gear tier `peer_id` may forge on `track`
-## (Gear.Track).
-func gear_tier(_peer_id: int, _track: int) -> int:
-	return Gear.BASE_TIER
+## (Gear.Track). Research raises it.
+func gear_tier(peer_id: int, track: int) -> int:
+	return tiers_of(peer_id)[track]
+
+
+## Server only: unlocked tier per Gear.Track (a copy).
+func tiers_of(peer_id: int) -> PackedInt32Array:
+	if _tiers.has(peer_id):
+		return _tiers[peer_id].duplicate()
+	return PackedInt32Array([Gear.BASE_TIER, Gear.BASE_TIER])
 
 
 ## Local: the highest gear tier this player may forge on `track`.
-func my_gear_tier(_track: int) -> int:
-	return Gear.BASE_TIER
+func my_gear_tier(track: int) -> int:
+	return _my_tiers[track]
+
+
+## Local: unlocked tier per Gear.Track (a copy).
+func my_tiers() -> PackedInt32Array:
+	return _my_tiers.duplicate()
+
+
+## Runs on the server. One of the sender's working churches starts
+## researching `topic`: the next tier of its track, not already being
+## researched in another church. Charged unless DebugSettings.free_upgrades.
+@rpc("any_peer", "call_local", "reliable")
+func request_research(building_name: String, topic: int) -> void:
+	if not multiplayer.is_server():
+		return
+	var sender := multiplayer.get_remote_sender_id()
+	if sender == 0:
+		sender = 1
+	var church := buildings.get_node_or_null(NodePath(building_name)) as Church
+	if not is_active(sender) or church == null or church.owner_peer != sender or church.is_queued_for_deletion() \
+			or not church.is_working() or church.researching != Research.NONE \
+			or not Research.is_next(topic, tiers_of(sender)):
+		return
+	for other: Building in buildings.get_children():
+		if other is Church and other.owner_peer == sender and (other as Church).researching == topic:
+			return
+	if not DebugSettings.free_upgrades and not spend(sender, Research.cost(topic)):
+		return
+	church.start(topic)
+
+
+## Server only: a church finished `topic`.
+func _on_researched(topic: int, church: Church) -> void:
+	var peer_id := church.owner_peer
+	var tiers := tiers_of(peer_id)
+	tiers[Research.track(topic)] = maxi(tiers[Research.track(topic)], Research.tier(topic))
+	_tiers[peer_id] = tiers
+	if peer_id > 0 and _is_connected(peer_id):
+		_receive_tiers.rpc_id(peer_id, tiers)
+
+
+@rpc("authority", "call_local", "reliable")
+func _receive_tiers(tiers: PackedInt32Array) -> void:
+	if tiers.size() == _my_tiers.size():
+		_my_tiers = tiers
 
 
 ## Runs on the server. The loadout [weapon, armour, shield] (Equipment
@@ -1213,6 +1268,8 @@ func place_building(peer_id: int, type_id: int, origin: Vector2i, door_side := 0
 		building.completed.connect(_on_producer_completed.bind(building))
 	elif building is Stable:
 		building.completed.connect(_run_stable.bind(building))
+	elif building is Church:
+		(building as Church).researched.connect(_on_researched.bind(building))
 	buildings.add_child(building, true)
 	_clear_footprint(building)
 	return building

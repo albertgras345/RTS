@@ -20,6 +20,9 @@ var _order_box: OptionButton
 ## Barracks: the loadout its troops fetch, one list per slot.
 var _loadout_row: HBoxContainer
 var _loadout_boxes: Array[OptionButton] = []
+## Church: one button per topic that can be researched next.
+var _research_row: VBoxContainer
+var _research_key := ""
 
 
 func _ready() -> void:
@@ -74,6 +77,10 @@ func _ready() -> void:
 		_loadout_boxes.append(box)
 	_loadout_row.hide()
 	body.get_parent().add_child(_loadout_row)
+	_research_row = VBoxContainer.new()
+	_research_row.name = "ResearchRow"
+	_research_row.hide()
+	body.get_parent().add_child(_research_row)
 	panel.hide()
 
 
@@ -99,6 +106,7 @@ func _refresh() -> void:
 	body.text = describe(_building)
 	_refresh_order()
 	_refresh_loadout()
+	_refresh_research()
 	panel.show()
 
 
@@ -115,6 +123,35 @@ func _refresh_order() -> void:
 	var index := _order_box.get_item_index(forge.order + 1)
 	if _order_box.selected != index:
 		_order_box.select(index)
+
+
+## The church's research buttons: the next topic of each track, greyed
+## out while it researches or is broken.
+func _refresh_research() -> void:
+	var church := _building as Church
+	var game := get_tree().get_first_node_in_group("game")
+	_research_row.visible = church != null and church.is_complete and game != null
+	if not _research_row.visible:
+		return
+	var tiers: PackedInt32Array = game.my_tiers()
+	var busy := church.researching != Research.NONE or not church.is_working()
+	var key := "%s %s" % [tiers, busy]
+	if key == _research_key:
+		return
+	_research_key = key
+	for child in _research_row.get_children():
+		child.queue_free()
+	for topic in Research.TOPICS.size():
+		if not Research.is_next(topic, tiers):
+			continue
+		var button := Button.new()
+		button.focus_mode = Control.FOCUS_NONE
+		button.add_theme_font_size_override("font_size", 13)
+		button.text = "Research %s: %s, %.0f s" % [Research.name_of(topic),
+				Prices.text(Research.cost(topic)), Research.time(topic) * DebugSettings.timer_scale]
+		button.disabled = busy
+		button.pressed.connect(func() -> void: game.request_research.rpc_id(1, church.name, topic))
+		_research_row.add_child(button)
 
 
 ## The barracks' loadout lists: only for our own barracks.
@@ -192,6 +229,8 @@ static func describe(building: Building) -> String:
 			lines.append("New troops fetch their gear from an armoury")
 	elif building is Forge:
 		lines.append_array(forge_lines(building as Forge))
+	elif building is Church:
+		lines.append_array(church_lines(building as Church))
 	elif building is Armoury:
 		lines.append("Gear: %s" % Gear.text((building as Armoury).gear))
 	elif building is Stable:
@@ -252,6 +291,19 @@ static func forge_lines(forge: Forge) -> PackedStringArray:
 		lines.append("Waiting for inputs (carts bring them from the storage)")
 	lines.append("Inputs: %s" % goods_text(forge.inputs))
 	lines.append("Ready for a cart: %s" % Gear.text(forge.output))
+	return lines
+
+
+static func church_lines(church: Church) -> PackedStringArray:
+	var lines: PackedStringArray = []
+	if church.researching != Research.NONE:
+		lines.append("Researching: %s, %.1f s left" % [Research.name_of(church.researching), church.research_left])
+	elif church.is_complete:
+		lines.append("Pick what to research below")
+	var game := church.get_tree().get_first_node_in_group("game") if church.is_inside_tree() else null
+	if game:
+		lines.append("Gear tiers: weapons %d, armour %d" % [game.my_gear_tier(Gear.Track.WEAPONS),
+				game.my_gear_tier(Gear.Track.ARMOUR)])
 	return lines
 
 

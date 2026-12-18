@@ -143,7 +143,7 @@ func _build() -> void:
 		note.text = "Only works in debug builds."
 		box.add_child(note)
 	_add_check(box, "free_buildings", "Free buildings")
-	_add_check(box, "free_upgrades", "Free upgrades (none yet)")
+	_add_check(box, "free_upgrades", "Free upgrades (research)")
 	_add_check(box, "no_pop_cap", "No population cap")
 	_add_slider(box, "timer_scale", "Build/production times", 0.05, 2.0, 0.05)
 	_add_slider(box, "game_speed", "Game speed", 0.25, 4.0, 0.25)
