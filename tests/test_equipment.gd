@@ -17,10 +17,13 @@ extends SceneTree
 const UNIT_SCENE := preload("res://scenes/units/unit.tscn")
 const WORKER_SCENE := preload("res://scenes/units/worker.tscn")
 const MAX_FRAMES := 1800
-## Scenarios are placed far apart so they can't see each other.
-const B_ORIGIN := Vector2(5000, 5000)
-const C_ORIGIN := Vector2(-5000, 5000)
-const RULES_ORIGIN := Vector2(-5000, -5000)
+## Scenarios are placed far apart so they can't see each other, on a map
+## big enough to hold them all (units can't leave the map).
+const MAP_CELLS := Vector2i(1000, 1000)
+const A_ORIGIN := Vector2(1000, 1000)
+const B_ORIGIN := Vector2(6000, 6000)
+const C_ORIGIN := Vector2(1000, 6000)
+const RULES_ORIGIN := Vector2(6000, 1000)
 const W := Equipment.Weapon
 const A := Equipment.Armor
 const S := Equipment.Shield
@@ -49,13 +52,14 @@ var _walker_checked := false
 func _initialize() -> void:
 	_world = Node2D.new()
 	root.add_child(_world)
+	NavGrid.map_size = MAP_CELLS
 	_check_loadouts()
 	_check_damage()
 	_check_shield()
 
-	_bow_a = _spawn_troop(1, Vector2.ZERO, W.BOW, A.HARDENED_LEATHER, S.NONE)
+	_bow_a = _spawn_troop(1, A_ORIGIN, W.BOW, A.HARDENED_LEATHER, S.NONE)
 	_bow_a_start = _bow_a.position
-	_worker = _spawn(WORKER_SCENE.instantiate(), 2, Vector2(150, 0))
+	_worker = _spawn(WORKER_SCENE.instantiate(), 2, A_ORIGIN + Vector2(150, 0))
 
 	_bow_b = _spawn_troop(1, B_ORIGIN, W.BOW, A.HARDENED_LEATHER, S.NONE)
 	_swordsman = _spawn_troop(2, B_ORIGIN + Vector2(200, 0), W.SWORD, A.HARDENED_LEATHER, S.NONE)
