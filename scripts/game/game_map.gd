@@ -2,8 +2,8 @@ class_name GameMap
 extends RefCounted
 ## A generated map: terrain per cell, resource nodes and the bases' spawn
 ## cells. Built from a map id and a seed with integer-only randomness, so
-## every peer gets exactly the same map from the two numbers the server
-## sends (Game._receive_map).
+## every peer gets exactly the same map from the three numbers the server
+## sends (Game._receive_map): map, size and seed.
 ##
 ## Method: one hand-designed template per map, like Age of Empires random
 ## map scripts. The template fixes what makes the map itself (bases,
@@ -11,7 +11,8 @@ extends RefCounted
 ## course and fords, ridge shapes, forests, lakes, resource positions).
 ## Every map is point-symmetric around its centre: the template draws the
 ## top half and the bottom half is that half turned 180 degrees, so both
-## players get the same map. A flood fill then checks that every base can
+## players get the same map. Bigger sizes scale the template: same shape,
+## more of everything. A flood fill then checks that every base can
 ## reach the others; a map that fails is drawn again (same seed, next
 ## attempt, so it is still the same on every peer).
 
@@ -28,7 +29,10 @@ const DESCRIPTIONS: Array[String] = [
 	"A river splits the map; cross at the fords. Woods and berries.",
 	"Rocky ridges and passes; a walled plateau with rich stone and metal in the middle.",
 ]
-const SIZE := NavGrid.SIZE
+## Map sizes: small is 128 x 72 cells, medium 2x and large 3x as wide and tall.
+enum Size { SMALL, MEDIUM, LARGE }
+const SIZE_NAMES: Array[String] = ["Small", "Medium", "Large"]
+const SMALL_SIZE := Vector2i(128, 72)
 ## Resource clusters around each base, in cells from the base centre:
 ## [type, nodes]. Each cluster is nudged by up to JITTER cells per map.
 const BASE_LAYOUT := [
@@ -50,7 +54,12 @@ const DIRS8: Array[Vector2i] = [
 
 var id := Id.RIVERLANDS
 var map_seed := 0
-## One Terrain per cell, row by row (index = y * SIZE.x + x).
+var size_id := Size.SMALL
+## Map size in cells.
+var size := SMALL_SIZE
+## How many times wider than a small map (1, 2 or 3): templates scale by it.
+var scale := 1
+## One Terrain per cell, row by row (index = y * size.x + x).
 var terrain := PackedByteArray()
 ## [ResourceNode.Type, cell] per resource node.
 var resources: Array = []
@@ -61,10 +70,13 @@ var spawns: Array[Vector2i] = []
 var _rng := RandomNumberGenerator.new()
 
 
-static func generate(map_id: int, seed_value: int) -> GameMap:
+static func generate(map_id: int, seed_value: int, map_size := Size.SMALL) -> GameMap:
 	var map := GameMap.new()
 	map.id = clampi(map_id, 0, Id.OPEN) as Id
 	map.map_seed = seed_value
+	map.size_id = clampi(map_size, 0, Size.LARGE) as Size
+	map.scale = map.size_id + 1
+	map.size = size_of(map.size_id)
 	map._rng.seed = seed_value
 	for _attempt in MAX_ATTEMPTS:
 		map._build(true)
@@ -78,18 +90,22 @@ static func display_name(map_id: int) -> String:
 	return NAMES[map_id] if map_id >= 0 and map_id < NAMES.size() else "Open"
 
 
-static func mirror(cell: Vector2i) -> Vector2i:
-	return SIZE - Vector2i.ONE - cell
+static func size_of(map_size: int) -> Vector2i:
+	return SMALL_SIZE * (clampi(map_size, 0, Size.LARGE) + 1)
 
 
-static func in_map(cell: Vector2i) -> bool:
-	return cell.x >= 0 and cell.y >= 0 and cell.x < SIZE.x and cell.y < SIZE.y
+func mirror(cell: Vector2i) -> Vector2i:
+	return size - Vector2i.ONE - cell
+
+
+func in_map(cell: Vector2i) -> bool:
+	return cell.x >= 0 and cell.y >= 0 and cell.x < size.x and cell.y < size.y
 
 
 func terrain_at(cell: Vector2i) -> Terrain:
 	if not in_map(cell):
 		return Terrain.ROCK
-	return terrain[cell.y * SIZE.x + cell.x] as Terrain
+	return terrain[cell.y * size.x + cell.x] as Terrain
 
 
 ## Water and rock: no unit walks there and nothing can be built.
@@ -108,8 +124,8 @@ func is_area_blocked(rect: Rect2i) -> bool:
 
 func blocked_cells() -> Array[Vector2i]:
 	var out: Array[Vector2i] = []
-	for y in SIZE.y:
-		for x in SIZE.x:
+	for y in size.y:
+		for x in size.x:
 			if is_blocked(Vector2i(x, y)):
 				out.append(Vector2i(x, y))
 	return out
@@ -150,7 +166,7 @@ func is_valid() -> bool:
 
 func _build(obstacles: bool) -> void:
 	terrain = PackedByteArray()
-	terrain.resize(SIZE.x * SIZE.y)
+	terrain.resize(size.x * size.y)
 	resources.clear()
 	spawns.clear()
 	match id:
@@ -173,7 +189,7 @@ func _symmetrize() -> void:
 		terrain[count - 1 - i] = terrain[i]
 	var top: Array = []
 	for entry: Array in resources:
-		if (entry[1] as Vector2i).y < SIZE.y / 2:
+		if (entry[1] as Vector2i).y < size.y / 2:
 			top.append(entry)
 	resources.clear()
 	for entry: Array in top:
@@ -203,7 +219,7 @@ func _add_spawn_pair(cell: Vector2i) -> void:
 
 func _paint(cell: Vector2i, kind: Terrain) -> void:
 	if in_map(cell):
-		terrain[cell.y * SIZE.x + cell.x] = kind
+		terrain[cell.y * size.x + cell.x] = kind
 
 
 func _near_spawn(cell: Vector2i, radius: int) -> bool:
@@ -241,7 +257,7 @@ func _place_base_resources() -> void:
 ## Adds a node if its cell is in the top half, walkable and at least one
 ## cell away from other nodes. Neutral nodes also stay out of the bases.
 func _add_resource(type: ResourceNode.Type, cell: Vector2i, in_base := false) -> bool:
-	if cell.x < 1 or cell.y < 1 or cell.x >= SIZE.x - 1 or cell.y >= SIZE.y / 2 - 1:
+	if cell.x < 1 or cell.y < 1 or cell.x >= size.x - 1 or cell.y >= size.y / 2 - 1:
 		return false
 	if is_blocked(cell) or (not in_base and _near_spawn(cell, BASE_CLEAR)):
 		return false
@@ -281,7 +297,7 @@ func _blob(start: Vector2i, steps: int, radius: int) -> Array[Vector2i]:
 				var c := cell + Vector2i(dx, dy)
 				if in_map(c):
 					cells[c] = true
-		cell = (cell + DIRS[_rng.randi_range(0, 3)]).clamp(Vector2i.ZERO, SIZE - Vector2i.ONE)
+		cell = (cell + DIRS[_rng.randi_range(0, 3)]).clamp(Vector2i.ZERO, size - Vector2i.ONE)
 	var out: Array[Vector2i] = []
 	out.assign(cells.keys())
 	return out
@@ -301,7 +317,7 @@ func _forest(start: Vector2i, steps: int) -> void:
 ## Cosmetic patches of dirt or dark grass on open ground.
 func _patches(kind: Terrain, count: int) -> void:
 	for _i in count:
-		var start := _random_cell(Rect2i(0, 0, SIZE.x, SIZE.y / 2))
+		var start := _random_cell(Rect2i(0, 0, size.x, size.y / 2))
 		for cell in _blob(start, _rng.randi_range(6, 16), 1):
 			if terrain_at(cell) == Terrain.GRASS:
 				_paint(cell, kind)
@@ -321,30 +337,37 @@ func _open() -> void:
 # --- Riverlands: west against east across a river with a few fords ---
 
 func _riverlands(obstacles: bool) -> void:
-	_add_spawn_pair(Vector2i(16, 18))
-	_add_spawn_pair(Vector2i(SIZE.x - 17, 18))
-	_patches(Terrain.DIRT, 3)
+	var k := scale
+	var half := size.y / 2
+	_add_spawn_pair(Vector2i(size.x / 8, half / 2))
+	_add_spawn_pair(Vector2i(size.x - 1 - size.x / 8, half / 2))
+	_patches(Terrain.DIRT, 3 * k * k)
 	if obstacles:
 		_river()
 	_clear_bases()
 	_place_base_resources()
 	# Woods on both banks.
-	for _i in _rng.randi_range(5, 7):
-		_forest(_random_cell(Rect2i(4, 2, SIZE.x - 8, SIZE.y / 2 - 4)), _rng.randi_range(18, 34))
+	for _i in _rng.randi_range(5, 7) * k:
+		_forest(_random_cell(Rect2i(4, 2, size.x - 8, half - 4)), _rng.randi_range(18, 34) * k)
 	# Berries along the river, stone and metal in the open.
-	for i in 2:
-		var x := _rng.randi_range(40, 52) if i == 0 else _rng.randi_range(76, 86)
-		_cluster(ResourceNode.Type.FOOD, Vector2i(x, _rng.randi_range(6, 28)), _rng.randi_range(2, 3))
-	_cluster(ResourceNode.Type.STONE, _random_cell(Rect2i(30, 3, 20, 10)), 2)
-	_cluster(ResourceNode.Type.METAL, _random_cell(Rect2i(78, 3, 20, 10)), 2)
+	for i in 2 * k:
+		var west := _rng.randi_range(size.x * 5 / 16, size.x * 13 / 32)
+		var x := west if i % 2 == 0 else size.x - 1 - west + 4
+		_cluster(ResourceNode.Type.FOOD, Vector2i(x, _rng.randi_range(6, half - 8)), _rng.randi_range(2, 3))
+	for _i in k * k:
+		_cluster(ResourceNode.Type.STONE, _random_cell(Rect2i(size.x / 5, 3, size.x / 4, half - 8)), 2)
+		_cluster(ResourceNode.Type.METAL, _random_cell(Rect2i(size.x * 3 / 5, 3, size.x / 4, half - 8)), 2)
 
 
-## A river 4 cells wide winding down the middle. Its top half ends on the
-## centre line so it joins its mirror. Fords (shallow, walkable) cross it.
+## A river winding down the middle, 4 cells wide (6 on large maps). Its top
+## half ends on the centre line so it joins its mirror. Fords (shallow,
+## walkable) cross it.
 func _river() -> void:
-	var centre := SIZE.x / 2 - 1  # Cells centre-1..centre+2 mirror onto themselves.
-	var half := SIZE.y / 2
-	var x := centre + _rng.randi_range(-6, 6)
+	var k := scale
+	var reach := 3 if k == 3 else 2  # Cells each side of the centre line.
+	var centre := size.x / 2 - 1  # Cells centre-reach+1..centre+reach mirror onto themselves.
+	var half := size.y / 2
+	var x := centre + _rng.randi_range(-6, 6) * k
 	var columns: Array[int] = []
 	for y in half:
 		var left := half - 1 - y
@@ -353,63 +376,74 @@ func _river() -> void:
 		elif _rng.randi_range(0, 2) == 0:
 			x += _rng.randi_range(-1, 1)
 		columns.append(x)
-		for dx in range(-1, 3):
+		for dx in range(1 - reach, reach + 1):
 			_paint(Vector2i(x + dx, y), Terrain.WATER)
-		for dx in [-2, 3]:
+		for dx in [-reach, reach + 1]:
 			if _rng.randi_range(0, 1) == 0:
 				_paint(Vector2i(x + dx, y), Terrain.DIRT)
-	# One or two fords in the top half (mirrored below), sometimes one in the middle.
-	var fords: Array[int] = [_rng.randi_range(4, 14)]
-	if _rng.randi_range(0, 1) == 0:
-		fords.append(_rng.randi_range(20, 28))
+	# One or two fords per small-map height in the top half (mirrored
+	# below), sometimes one in the middle.
+	var fords: Array[int] = []
+	var band := (half - 6) / k
+	for i in k:
+		fords.append(4 + i * band + _rng.randi_range(0, band / 3))
+		if _rng.randi_range(0, 1) == 0:
+			fords.append(4 + i * band + band / 2 + _rng.randi_range(0, band / 4))
 	if _rng.randi_range(0, 1) == 0:
 		fords.append(half - 3)
 	for row in fords:
 		for y in range(row, mini(row + 3, half)):
-			for dx in range(-1, 3):
+			for dx in range(1 - reach, reach + 1):
 				_paint(Vector2i(columns[y] + dx, y), Terrain.FORD)
 
 
 # --- Highlands: ridges and passes, a walled plateau in the middle ---
 
 func _highlands(obstacles: bool) -> void:
-	_add_spawn_pair(Vector2i(40, 14))
-	_add_spawn_pair(Vector2i(SIZE.x - 18, 18))
-	_patches(Terrain.DIRT, 6)
-	_patches(Terrain.DARK_GRASS, 3)
+	var k := scale
+	var half := size.y / 2
+	_add_spawn_pair(Vector2i(size.x * 5 / 16, half * 7 / 18))
+	_add_spawn_pair(Vector2i(size.x - 1 - size.x / 7, half / 2))
+	_patches(Terrain.DIRT, 6 * k * k)
+	_patches(Terrain.DARK_GRASS, 3 * k * k)
 	if obstacles:
 		_plateau()
-		for _i in _rng.randi_range(4, 6):
-			_ridge(_random_cell(Rect2i(8, 4, SIZE.x - 16, SIZE.y / 2 - 6)), _rng.randi_range(26, 44))
-		for _i in 2:
-			for cell in _blob(_random_cell(Rect2i(10, 4, SIZE.x - 20, SIZE.y / 2 - 10)), _rng.randi_range(14, 26), 1):
+		for _i in _rng.randi_range(4, 6) * k:
+			_ridge(_random_cell(Rect2i(8, 4, size.x - 16, half - 6)), _rng.randi_range(26, 44) * k)
+		for _i in 2 * k:
+			for cell in _blob(_random_cell(Rect2i(10, 4, size.x - 20, half - 10)), _rng.randi_range(14, 26) * k, 1):
 				_paint(cell, Terrain.WATER)
 	_clear_bases()
 	_place_base_resources()
 	# Rich stone and metal on the plateau.
-	var top := SIZE.y / 2 - 6
-	_cluster(ResourceNode.Type.METAL, Vector2i(_rng.randi_range(58, 68), top), 3)
-	_cluster(ResourceNode.Type.STONE, Vector2i(_rng.randi_range(56, 70), top + 2), 2)
+	var top := half - 6 * k
+	var mid := size.x / 2
+	_cluster(ResourceNode.Type.METAL, Vector2i(mid + _rng.randi_range(-5, 5) * k, top), 3 * k)
+	_cluster(ResourceNode.Type.STONE, Vector2i(mid + _rng.randi_range(-7, 7) * k, top + 2 * k), 2 * k)
 	# A few groves and outcrops between the ridges.
-	for _i in _rng.randi_range(3, 4):
-		_forest(_random_cell(Rect2i(4, 2, SIZE.x - 8, SIZE.y / 2 - 4)), _rng.randi_range(10, 18))
-	_cluster(ResourceNode.Type.STONE, _random_cell(Rect2i(6, 20, 24, 12)), 2)
-	_cluster(ResourceNode.Type.FOOD, _random_cell(Rect2i(70, 4, 24, 12)), 2)
+	for _i in _rng.randi_range(3, 4) * k * k:
+		_forest(_random_cell(Rect2i(4, 2, size.x - 8, half - 4)), _rng.randi_range(10, 18) + 4 * (k - 1))
+	for _i in k * k:
+		_cluster(ResourceNode.Type.STONE, _random_cell(Rect2i(6, half / 2, size.x / 5, half / 3)), 2)
+		_cluster(ResourceNode.Type.FOOD, _random_cell(Rect2i(size.x * 9 / 16, 4, size.x / 5, half / 3)), 2)
 
 
 ## A ring of rock around the centre, open on two opposite sides (north and
 ## south, or east and west) and sometimes on all four.
 func _plateau() -> void:
+	var k := scale
 	var north_south := _rng.randi_range(0, 1) == 0
 	var all_sides := _rng.randi_range(0, 3) == 0
-	var gap := _rng.randi_range(3, 4)
-	for y in SIZE.y / 2:
-		for x in SIZE.x:
+	var gap := _rng.randi_range(3, 4) * k
+	var inner := 9 * k
+	var outer := inner + 1 + k
+	for y in size.y / 2:
+		for x in size.x:
 			# Doubled offsets from the exact centre, so the ring is symmetric.
-			var dx := 2 * x - (SIZE.x - 1)
-			var dy := 2 * y - (SIZE.y - 1)
+			var dx := 2 * x - (size.x - 1)
+			var dy := 2 * y - (size.y - 1)
 			var d2 := dx * dx + dy * dy
-			if d2 < 4 * 9 * 9 or d2 >= 4 * 11 * 11:
+			if d2 < 4 * inner * inner or d2 >= 4 * outer * outer:
 				continue
 			var open_ns := absi(dx) <= 2 * gap
 			var open_ew := absi(dy) <= 2 * gap
@@ -431,8 +465,8 @@ func _ridge(start: Vector2i, steps: int) -> void:
 			gap = 4
 		else:
 			for d in [Vector2i.ZERO, Vector2i.RIGHT, Vector2i.DOWN, Vector2i.ONE]:
-				if cell.y + d.y < SIZE.y / 2:
+				if cell.y + d.y < size.y / 2:
 					_paint(cell + d, Terrain.ROCK)
 		if _rng.randi_range(0, 3) == 0:
 			dir = (dir + _rng.randi_range(-1, 1) + 8) % 8
-		cell = (cell + DIRS8[dir]).clamp(Vector2i.ONE, SIZE - Vector2i(2, 2))
+		cell = (cell + DIRS8[dir]).clamp(Vector2i.ONE, size - Vector2i(2, 2))

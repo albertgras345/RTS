@@ -42,7 +42,7 @@ func _run_checks() -> void:
 	minimap.size = Vector2(240, 135)
 
 	# 1. Mapping.
-	var map_size := Vector2(NavGrid.SIZE) * NavGrid.CELL
+	var map_size := Vector2(NavGrid.map_size) * NavGrid.CELL
 	_check(minimap.world_to_minimap(map_size).is_equal_approx(minimap.size), "map corner -> minimap corner")
 	_check(minimap.minimap_to_world(minimap.size / 2.0).is_equal_approx(map_size / 2.0), "minimap centre -> map centre")
 	_check(minimap.minimap_to_world(Vector2(-50, 999)) == Vector2(0, map_size.y), "clicks outside are kept on the map")

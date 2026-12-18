@@ -43,7 +43,7 @@ class FakeGame extends Node2D:
 
 	func can_place(type_id: int, origin: Vector2i) -> bool:
 		var rect := Rect2i(origin, BuildingTypes.size_of(type_id))
-		if not Rect2i(Vector2i.ZERO, NavGrid.SIZE).encloses(rect):
+		if not Rect2i(Vector2i.ZERO, NavGrid.map_size).encloses(rect):
 			return false
 		for building: Building in buildings.get_children():
 			if building.footprint().grow(1).intersects(rect):
