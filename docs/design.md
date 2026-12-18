@@ -135,7 +135,7 @@ Realistic European wildlife, no fantasy beasts. Animals belong to nobody (`Anima
 - **Where they live** (`scripts/game/fauna.gd`): placed once by the server at match start, point-symmetric like the map. Deer herds by woods and berries, boars in the woods, both at least 16 cells from any base; wolf packs at least 22 cells out, so towards the middle. Per half map on 128 x 72: 3 deer herds, 2 boar groups, 1 wolf pack; bigger maps get more. None on the plain test map.
 - Animals don't block building placement; one standing where a building goes is moved out. They can't pass anyone's doors.
 - Debug menu (F1): spawn a deer herd, two boars or a wolf pack at the screen centre.
-- Placeholder art drawn in code (body, head, antlers / tusks / ears). Minimap: small tan dots.
+- Sprites seen from above, head up, turned to where the animal faces: `assets/sprites/units/deer|boar|wolf.png`; carcasses `assets/sprites/resources/<animal>_carcass.png`, darkening as they rot. Cut from `assets/sprites/source/fauna.png`. Minimap: small tan dots.
 - Later: animals that don't come back once hunted out vs. slow respawn; horses or hunting dogs; wolves preying on deer and on undefended sheep/livestock; pelts or hides as a resource; a "hunter" worker job that kills and gathers by itself.
 
 ## AI

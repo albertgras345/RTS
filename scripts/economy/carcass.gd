@@ -30,12 +30,12 @@ func _process(delta: float) -> void:
 		take(ROT_AMOUNT)
 
 
-## Placeholder: the animal lying on its side, darker as it rots away.
+## The dead animal lying on its side; it darkens as it rots away.
 func _draw() -> void:
-	var r := radius()
-	var colour: Color = Animal.COLOURS[species % Animal.COLOURS.size()].darkened(0.25)
-	draw_circle(Vector2.ZERO, r, Color(0, 0, 0, 0.2))
-	draw_set_transform(Vector2.ZERO, 0.0, Vector2(1.0, 0.55))
-	draw_circle(Vector2.ZERO, r * 0.95, colour)
-	draw_set_transform(Vector2.ZERO)
-	draw_line(Vector2(-r * 0.5, 0), Vector2(r * 0.5, 0), Color("8b1e1e"), 2.0)
+	var left := clampf(float(amount) / maxi(Animal.FOOD[species], 1), 0.0, 1.0)
+	var tint := Color(0.6, 0.55, 0.5).lerp(Color.WHITE, left)
+	Sprites.draw_centred(self, sprite(), Vector2.ZERO, 0.0, Color.WHITE, 1.0, tint)
+
+
+func sprite() -> String:
+	return "resources/%s_carcass" % Animal.NAMES[species].to_lower()

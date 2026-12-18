@@ -10,7 +10,7 @@ extends Unit
 ## Deer and boar leave a carcass (food that rots away, see Carcass) when
 ## killed. Players hunt by attacking them like any enemy unit; troops only
 ## pick a fight with them on their own when they are hostile (is_hostile).
-## Placeholder art is drawn in _draw().
+## Sprites: assets/sprites/units/<species>.png (cut from source/fauna.png).
 
 enum Species { DEER, BOAR, WOLF }
 enum Temper { SHY, DEFENSIVE, PREDATOR }
@@ -30,7 +30,6 @@ const ATTACK_EVERY: Array[float] = [1.0, 1.2, 1.0]
 const SIZE: Array[float] = [13.0, 12.0, 11.0]
 ## Food left in the carcass (0 = none).
 const FOOD: Array[int] = [100, 150, 0]
-const COLOURS: Array[Color] = [Color("a0703a"), Color("4a3a30"), Color("8a8a8a")]
 
 ## Grazing: a new spot within WANDER_RADIUS of home every few seconds.
 const WANDER_RADIUS := 110.0
@@ -299,31 +298,13 @@ func _graze(delta: float) -> void:
 
 # --- Drawing (every peer) ---
 
-## Crude placeholder: a body, a head where it faces, and species marks.
+## The sprite (seen from above, head up) turned to where the animal faces.
+func sprite() -> String:
+	return "units/" + NAMES[species].to_lower()
+
+
 func _draw() -> void:
-	var colour := COLOURS[species]
-	var r := radius()
-	var dir := Vector2.from_angle(facing)
-	var side := dir.orthogonal()
-	draw_circle(Vector2.ZERO, r + 2.0, Color(0, 0, 0, 0.18))
-	var body := PackedVector2Array([dir * r, side * r * 0.6, -dir * r, -side * r * 0.6])
-	draw_colored_polygon(body, colour)
-	body.append(body[0])
-	draw_polyline(body, colour.darkened(0.6), 1.5)
-	var head := dir * r * 1.05
-	draw_circle(head, r * 0.42, colour.darkened(0.15))
-	draw_arc(head, r * 0.42, 0.0, TAU, 12, colour.darkened(0.6), 1.5)
-	match species:
-		Species.DEER:  # Antlers.
-			draw_line(head, head + (dir + side).normalized() * r * 0.8, Color("d8c8a0"), 1.5)
-			draw_line(head, head + (dir - side).normalized() * r * 0.8, Color("d8c8a0"), 1.5)
-		Species.BOAR:  # Tusks.
-			draw_line(head + side * 2.0, head + dir * r * 0.55 + side * 3.0, Color.WHITE, 1.5)
-			draw_line(head - side * 2.0, head + dir * r * 0.55 - side * 3.0, Color.WHITE, 1.5)
-		Species.WOLF:  # Ears and tail.
-			draw_circle(head + side * r * 0.3 + dir * 1.5, 2.0, colour.darkened(0.4))
-			draw_circle(head - side * r * 0.3 + dir * 1.5, 2.0, colour.darkened(0.4))
-			draw_line(-dir * r, -dir * r * 1.6 + side * 2.0, colour.darkened(0.2), 2.5)
+	Sprites.draw_centred(self, sprite(), Vector2.ZERO, facing + Sprites.FACING_OFFSET)
 	if hp < max_hp():
 		_draw_health_bar()
 	if _flash_time > 0.0:
