@@ -5,3 +5,7 @@ extends Producer
 
 func label() -> String:
 	return "House"
+
+
+func unit_label() -> String:
+	return "Villager"

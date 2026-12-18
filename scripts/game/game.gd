@@ -10,6 +10,8 @@ signal stock_changed(stock: PackedInt32Array)
 signal pop_changed(workers: int, worker_cap: int, troops: int, troop_cap: int)
 ## Local: whether one of our workers is selected (the build menu needs one).
 signal worker_selected_changed(selected: bool)
+## Local: the building this player selected, or null (for the info panel).
+signal building_selected_changed(building: Building)
 
 const UNIT_SCENE := preload("res://scenes/units/unit.tscn")
 const WORKER_SCENE := preload("res://scenes/units/worker.tscn")
@@ -382,6 +384,7 @@ func _set_selected_building(building: Building) -> void:
 	_delete_held = 0.0
 	if building:
 		building.selected = true
+	building_selected_changed.emit(building)
 
 
 # --- Cancelling and demolishing (local input, then a request) ---
@@ -599,16 +602,14 @@ func _physics_process(_delta: float) -> void:
 ## while fewer than MAX_HORSES of its horses are riderless.
 func _run_stable(stable: Stable) -> void:
 	while is_inside_tree():
-		await get_tree().create_timer(Stable.BREED_TIME).timeout
+		var timer := get_tree().create_timer(Stable.BREED_TIME)
+		stable.track_breed(timer)
+		await timer.timeout
 		if not is_instance_valid(stable) or not _teams.has(stable.owner_peer):
 			return
 		if not stable.is_working():
 			continue  # Broken: no breeding until repaired.
-		var riderless := 0
-		for unit in units.get_children():
-			if unit is Horse and unit.get_meta("home", null) == stable and not unit.is_queued_for_deletion():
-				riderless += 1
-		if riderless < Stable.MAX_HORSES:
+		if stable.count_riderless() < Stable.MAX_HORSES:
 			var spot := stable.centre() + Vector2(randf_range(-10.0, 10.0), randf_range(-10.0, 10.0))
 			var horse := _spawn_unit(HORSE_SCENE, stable.owner_peer, stable.team, spot)
 			horse.set_meta("home", stable)
@@ -632,7 +633,9 @@ func request_gather(unit_names: PackedStringArray, resource_name: String) -> voi
 ## Server only: a storage was finished; its cart arrives 2 s later, in
 ## its centre.
 func _on_storage_completed(storage: Storage) -> void:
-	await get_tree().create_timer(CART_DELAY).timeout
+	var timer := get_tree().create_timer(CART_DELAY)
+	storage.track_cart(timer)
+	await timer.timeout
 	if not is_instance_valid(storage) or not _teams.has(storage.owner_peer):
 		return
 	_spawn_cart(storage)
@@ -644,6 +647,7 @@ func _spawn_cart(storage: Storage) -> void:
 	var cart: Cart = _spawn_unit(CART_SCENE, storage.owner_peer, storage.team, storage.centre())
 	cart.home = storage
 	cart.tree_exiting.connect(_on_cart_exiting.bind(cart))
+	storage.set_cart_state(Storage.CART_OUT)
 
 
 ## The cart's storage when it died (it may have moved to another one) gets
@@ -652,11 +656,14 @@ func _on_cart_exiting(cart: Cart) -> void:
 	var storage = cart.home
 	if cart.hp > 0 or not is_inside_tree() or not is_instance_valid(storage):
 		return  # Removed for another reason (its player left), or homeless.
-	await get_tree().create_timer(CART_RESPAWN).timeout
+	var timer := get_tree().create_timer(CART_RESPAWN)
+	storage.track_cart(timer)
+	await timer.timeout
 	if not is_instance_valid(storage) or storage.is_queued_for_deletion() or not _teams.has(storage.owner_peer):
 		return
 	for unit in units.get_children():
 		if unit is Cart and unit.home == storage and not unit.is_queued_for_deletion():
+			storage.set_cart_state(Storage.CART_OUT)
 			return  # Another cart moved in meanwhile.
 	_spawn_cart(storage)
 
@@ -673,11 +680,14 @@ func _on_producer_completed(producer: Producer) -> void:
 func _fill_slot(producer: Producer, slot: int, delay: float) -> void:
 	if not is_inside_tree():
 		return
-	await get_tree().create_timer(delay).timeout
+	var timer := get_tree().create_timer(delay)
+	producer.track_slot(slot, timer)
+	await timer.timeout
 	# Wait while the building is broken or its owner is at the population cap.
 	while is_instance_valid(producer) and _teams.has(producer.owner_peer) \
 			and (not producer.is_working() or pop_of(producer.owner_peer, producer.makes_troops())
 				>= pop_cap_of(producer.owner_peer, producer.makes_troops())):
+		producer.set_slot_state(slot, Producer.SLOT_WAITING)
 		await get_tree().create_timer(1.0).timeout
 		if not is_inside_tree():
 			return
@@ -687,6 +697,7 @@ func _fill_slot(producer: Producer, slot: int, delay: float) -> void:
 	var unit := _spawn_unit(producer.unit_scene, producer.owner_peer, producer.team, spot, producer.loadout_of(slot))
 	unit.set_meta("home", producer)
 	unit.tree_exiting.connect(_on_produced_unit_exiting.bind(unit, producer, slot))
+	producer.set_slot_state(slot, Producer.SLOT_ALIVE)
 
 
 ## Units leave the tree when they die (hp <= 0) and also when their player

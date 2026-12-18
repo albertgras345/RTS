@@ -24,6 +24,7 @@ Buildings are **walled enclosures**, not solid blocks: a rectangle of wall block
 - Every block has its own hp: wall 300, door 120. Any unit can attack an enemy block (right-click it). A broken block is rubble that anyone can walk through.
 - Once inside, enemies can kill whoever is in there and (with a cart, next PR) take whatever is stored.
 - Units path around walls on a 24 px grid (`NavGrid`, AStarGrid2D per player because doors are per-owner).
+- **Info panel:** click one of your buildings to see, at the bottom of the screen, its hp and blocks standing, whether it works, what it stores, and its timers: each house/barracks slot (unit out, seconds to the next one, or waiting for repair or population cap), the storage's next cart, the stable's next horse and riderless horses. Only your own buildings can be selected.
 
 ## Economy (logistics chain)
 

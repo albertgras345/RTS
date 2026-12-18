@@ -5,6 +5,8 @@ extends Node
 ## Quick testing: pass "--host", "--join" or "--ai" (host vs computer) as user arguments
 ## (Debug > Customize Run Instances, after the "--" separator) to skip the lobby.
 
+const BUILDING_PANEL_SCENE := preload("res://scenes/ui/building_panel.tscn")
+
 @onready var game: Node2D = $Game
 @onready var lobby: CanvasLayer = $Lobby
 @onready var hud: CanvasLayer = $HUD
@@ -28,6 +30,10 @@ func _ready() -> void:
 	game.pop_changed.connect(hud.show_pop)
 	hud.build_requested.connect(game.start_placing)
 	game.worker_selected_changed.connect(hud.set_build_menu_visible)
+	var building_panel: BuildingPanel = BUILDING_PANEL_SCENE.instantiate()
+	add_child(building_panel)
+	move_child(building_panel, hud.get_index() + 1)  # Under the pause menu.
+	game.building_selected_changed.connect(building_panel.show_building)
 	Network.joined_server.connect(_on_joined)
 	Network.connection_failed.connect(func() -> void: lobby.set_status("Could not connect."))
 	Network.server_closed.connect(_back_to_lobby)
