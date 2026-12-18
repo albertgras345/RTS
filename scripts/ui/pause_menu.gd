@@ -1,6 +1,6 @@
 extends CanvasLayer
 ## In-game menu, opened and closed with Esc: blurs the game behind it and
-## offers Resume, Surrender (you lose and go back to the main menu) and Exit
+## offers Resume, Surrender (you lose; see EndScreen) and Exit
 ## game. The match keeps running underneath: it is multiplayer.
 
 signal surrender_requested

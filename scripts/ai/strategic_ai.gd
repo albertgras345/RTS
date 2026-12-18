@@ -74,7 +74,7 @@ func _think() -> void:
 			enemies.append(unit)
 		elif unit is Worker:
 			workers.append(unit)
-		elif unit.can_equip():  # Troops; carts run on their own.
+		elif unit.can_equip() and not unit is King:  # Troops; carts run on their own, the king stays home.
 			army.append(unit)
 
 	_manage_economy(workers)

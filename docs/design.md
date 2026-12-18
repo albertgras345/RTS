@@ -129,6 +129,13 @@ Two separate layers:
   - **Keep distance**: ranged troops shoot from where they stand if in range; while reloading they step back from melee enemies closer than 90 px.
   - Not yet: retreating when badly hurt, protecting weaker allies, using terrain.
 
+## Winning and losing
+
+- Each player starts with a **king** (sword, shield, mail, 200 hp, drawn with a crown) next to their troops. He doesn't count towards the troop cap and the strategic AI keeps him at home.
+- A player **loses** when their king dies, when they surrender (Esc menu) or when they leave. Nothing of theirs is removed: their units stop where they stand and can't be ordered, and their buildings stop producing.
+- When only one player is left, they **win** and the match **freezes** for everyone: units, buildings, piles and resources stay exactly as they were. Each player gets a "You won" / "You lost" window with **Return** (main menu) and **View map**, which closes the window so they can look round with the camera (WASD, wheel), with a small "Return to menu" button in the top-right corner. If the host returns to the menu, the others keep their frozen map.
+- With 3 or more players, a defeated player sees "You lost" while the others play on.
+
 ## Open questions
 
 - Population cap, how new units are produced.
