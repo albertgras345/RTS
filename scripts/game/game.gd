@@ -48,19 +48,6 @@ const STARTING_TROOPS := [
 	[Equipment.Weapon.BOW, Equipment.Armor.HARDENED_LEATHER, Equipment.Shield.NONE, Vector2i(1, -2)],
 ]
 const WORKERS_PER_PLAYER := 8
-## Resource clusters around each base, in cells from the base centre:
-## [type, nodes]. Players start with no buildings and place their camps.
-const BASE_LAYOUT := [
-	[ResourceNode.Type.WOOD, [Vector2i(-10, -8), Vector2i(-11, -5), Vector2i(-9, -10), Vector2i(-6, -10)]],
-	[ResourceNode.Type.STONE, [Vector2i(10, -8), Vector2i(10, -5)]],
-	[ResourceNode.Type.METAL, [Vector2i(10, 4), Vector2i(10, 7)]],
-	[ResourceNode.Type.FOOD, [Vector2i(-11, 4), Vector2i(-11, 7)]],
-]
-## Base centres in cells. The layout spans about 22 x 18 cells.
-const SPAWN_CELLS: Array[Vector2i] = [
-	Vector2i(14, 11), Vector2i(65, 33), Vector2i(65, 11), Vector2i(14, 33),
-	Vector2i(40, 11), Vector2i(40, 33),
-]
 ## Owner id for the computer opponent. Real peer ids are always positive.
 const AI_PEER_ID := -1
 const CLICK_RADIUS := 16.0
@@ -102,6 +89,14 @@ var order_queue := OrderQueue.new()
 var _queued_peer := 0
 ## Finds and labels keeps (rings of stone walls), on every peer.
 var keeps: Keeps
+## The map of this match (bases, terrain, resources). Every peer generates
+## it from the id and seed the server picked (see GameMap). Null before.
+var map: GameMap = null
+## Server: map to play (GameMap.Id, -1 = random) and seed (0 = random).
+## main.gd sets them from the lobby before start_server(); the default, a
+## plain open map, is for the headless tests.
+var map_choice: int = GameMap.Id.OPEN
+var map_seed := 0
 ## Local: cell where the stone wall drag started, or NO_CELL.
 var _wall_from := NO_CELL
 ## Local: where the selected building was clicked (a keep door goes there).
@@ -170,6 +165,14 @@ func _on_unit_added(node: Node) -> void:
 
 ## Called by main.gd on the host once the server is up.
 func start_server() -> void:
+	var map_id := map_choice if map_choice >= 0 else randi() % GameMap.NAMES.size()
+	var seed_value := map_seed if map_seed != 0 else randi_range(1, 0x7fffffff)
+	_load_map(map_id, seed_value)
+	for entry: Array in map.resources:
+		var node: ResourceNode = RESOURCE_SCENE.instantiate()
+		node.type = entry[0]
+		node.position = NavGrid.centre_of(entry[1])
+		resources.add_child(node, true)
 	Network.player_joined.connect(_add_player)
 	Network.player_left.connect(defeat)
 	_add_player(1)
@@ -183,7 +186,7 @@ func add_ai_player() -> void:
 	var ai := StrategicAI.new()
 	ai.name = "AI"
 	ai.peer_id = AI_PEER_ID
-	ai.base_cell = SPAWN_CELLS[_teams[AI_PEER_ID] % SPAWN_CELLS.size()]
+	ai.base_cell = _spawn_cell(_teams[AI_PEER_ID])
 	ai.game = self
 	add_child(ai)
 
@@ -194,14 +197,9 @@ func _add_player(peer_id: int) -> void:
 	var empty := PackedInt32Array()
 	empty.resize(ResourceNode.TYPE_NAMES.size())
 	_stock[peer_id] = empty
-	var base := SPAWN_CELLS[team % SPAWN_CELLS.size()]
-
-	for entry: Array in BASE_LAYOUT:
-		for offset: Vector2i in entry[1]:
-			var node: ResourceNode = RESOURCE_SCENE.instantiate()
-			node.type = entry[0]
-			node.position = NavGrid.centre_of(base + offset)
-			resources.add_child(node, true)
+	var base := _spawn_cell(team)
+	if peer_id > 1:
+		_receive_map.rpc_id(peer_id, map.id, map.map_seed)
 
 	# Troops and workers start in the middle of the base.
 	for loadout: Array in STARTING_TROOPS:
@@ -376,9 +374,30 @@ func _clear_local_selection() -> void:
 	_set_selected_building(null)
 
 
+## Every peer: builds the map and blocks its water and rock for pathfinding.
+func _load_map(map_id: int, seed_value: int) -> void:
+	map = GameMap.generate(map_id, seed_value)
+	var nav := $NavGrid as NavGrid
+	for cell in map.blocked_cells():
+		nav.set_block(cell, NavGrid.Block.WALL, 0)
+	$Ground.set("map", map)
+	print("Map: %s, seed %d" % [GameMap.display_name(map.id), map.map_seed])
+
+
+## Sent by the server to each client as it joins.
+@rpc("authority", "call_remote", "reliable")
+func _receive_map(map_id: int, seed_value: int) -> void:
+	_load_map(map_id, seed_value)
+
+
+## Base centre of a team slot (more players than bases share them).
+func _spawn_cell(team: int) -> Vector2i:
+	return map.spawns[team % map.spawns.size()]
+
+
 func _free_team() -> int:
 	var used := _teams.values()
-	for slot in SPAWN_CELLS.size():
+	for slot in map.spawns.size():
 		if slot not in used:
 			return slot
 	return _teams.size()
@@ -508,7 +527,7 @@ func _update_ghost() -> void:
 
 
 ## True if building `type_id` fits with its top-left at `origin`: inside the
-## map, at least one free cell from other buildings, and no resource inside.
+## map, not on water or rock, at least one free cell from other buildings, and no resource inside.
 ## A stone wall (`size` = its dragged footprint) may touch our other stone
 ## walls, so they can close a keep.
 ## Runs on every peer (for the green/red ghost) and on the server to check.
@@ -524,6 +543,8 @@ func can_place(type_id: int, origin: Vector2i, peer_id := 0, size := Vector2i.ZE
 		return false
 	var rect := Rect2i(origin, size if wall else BuildingTypes.size_of(type_id))
 	if not Rect2i(Vector2i.ZERO, NavGrid.SIZE).encloses(rect):
+		return false
+	if map and map.is_area_blocked(rect):
 		return false
 	for building: Building in buildings.get_children():
 		var gap := 0 if wall and building is StoneWall and building.owner_peer == peer_id else 1

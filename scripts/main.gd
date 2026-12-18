@@ -6,6 +6,8 @@ extends Node
 ##
 ## Quick testing: pass "--host", "--join" or "--ai" (host vs computer) as user arguments
 ## (Debug > Customize Run Instances, after the "--" separator) to skip the lobby.
+## The host can also pick the map with "--map=riverlands" / "--map=highlands"
+## and replay one exactly with "--seed=<number>" (printed when a match starts).
 
 const MINIMAP_SCENE := preload("res://scenes/ui/minimap.tscn")
 const BUILDING_PANEL_SCENE := preload("res://scenes/ui/building_panel.tscn")
@@ -77,6 +79,12 @@ func _ready() -> void:
 
 
 func _host() -> void:
+	game.map_choice = lobby.map_choice()
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--map="):
+			game.map_choice = GameMap.NAMES.find(arg.trim_prefix("--map=").capitalize())
+		elif arg.begins_with("--seed="):
+			game.map_seed = arg.trim_prefix("--seed=").to_int()
 	var err := Network.host()
 	if err != OK:
 		lobby.set_status("Could not host (error %d). Is port %d in use?" % [err, Network.DEFAULT_PORT])
