@@ -7,6 +7,9 @@ extends SceneTree
 ## - different seeds give different maps,
 ## - the map is point-symmetric (fair) and every base reaches the others,
 ## - no resource sits on water or rock, bases are clear and have every resource,
+## - rocks never cut a base off, and every resource can be gathered,
+## - resources come in clusters: berry patches of 6 or 7 bushes, rocks of
+##   several blocks, packed forests,
 ## - Riverlands has a river with fords, Highlands has rock and no river,
 ## - medium and large maps are 2x and 3x as wide and tall, with more of everything,
 ## - the open map the match tests use has no obstacles.
@@ -100,7 +103,42 @@ func _check_map(map_id: int, seed_value: int, size_id: int) -> void:
 		_check(not dry.reachable_from(dry.spawns[0]).has(dry.spawns[1]), label + ": only the fords cross the river")
 	else:
 		_check(rock > 150 * area and ford == 0, label + ": ridges and no river (rock %d)" % rock)
-	_check(map.resources.size() > 60 * area and map.resources.size() < 340 * area, label + ": %d resources" % map.resources.size())
+	_check(map.resources.size() > 300 * area and map.resources.size() < 4000 * area, label + ": %d resources" % map.resources.size())
+	_check_clusters(map, label)
+
+
+## Nodes of one cluster touch; different clusters keep a tile apart, so
+## 4-connected groups of one type are the clusters.
+func _check_clusters(map: GameMap, label: String) -> void:
+	var by_cell := {}
+	for entry: Array in map.resources:
+		by_cell[entry[1]] = entry[0]
+	var seen := {}
+	var biggest_wood := 0
+	for entry: Array in map.resources:
+		var start: Vector2i = entry[1]
+		if seen.has(start):
+			continue
+		var type: int = entry[0]
+		var size := 0
+		var queue: Array[Vector2i] = [start]
+		seen[start] = true
+		while not queue.is_empty():
+			var cell: Vector2i = queue.pop_back()
+			size += 1
+			for dir in GameMap.DIRS:
+				var next := cell + dir
+				if by_cell.get(next, -1) == type and not seen.has(next):
+					seen[next] = true
+					queue.append(next)
+		match type:
+			ResourceNode.Type.FOOD:
+				_check(size >= 6 and size <= 7, label + ": berry patch of %d bushes at %s" % [size, start])
+			ResourceNode.Type.STONE, ResourceNode.Type.METAL:
+				_check(size >= 5, label + ": rock of %d blocks at %s" % [size, start])
+			ResourceNode.Type.WOOD:
+				biggest_wood = maxi(biggest_wood, size)
+	_check(biggest_wood >= 40, label + ": packed forests (biggest %d trees)" % biggest_wood)
 
 
 func _check_variation(map_id: int) -> void:
