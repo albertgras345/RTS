@@ -7,7 +7,6 @@ extends Control
 
 ## How often the map is redrawn, in seconds.
 const REFRESH := 0.1
-const MAP_SIZE := Vector2(NavGrid.SIZE) * NavGrid.CELL
 const GROUND := Color("2b3a2f")
 const FRAME := Color("6b5232")
 const VIEW := Color(1, 1, 1, 0.9)
@@ -37,14 +36,19 @@ func _process(delta: float) -> void:
 		queue_redraw()
 
 
+## The whole map in world px (its size changes per match).
+static func map_px() -> Vector2:
+	return Vector2(NavGrid.map_size) * NavGrid.CELL
+
+
 ## Map position (world px) -> point on the minimap (local px).
 func world_to_minimap(point: Vector2) -> Vector2:
-	return point / MAP_SIZE * size
+	return point / map_px() * size
 
 
 ## Point on the minimap (local px) -> map position (world px), kept on the map.
 func minimap_to_world(point: Vector2) -> Vector2:
-	return (point / size * MAP_SIZE).clamp(Vector2.ZERO, MAP_SIZE)
+	return (point / size * map_px()).clamp(Vector2.ZERO, map_px())
 
 
 func _gui_input(event: InputEvent) -> void:
@@ -102,9 +106,9 @@ func _draw() -> void:
 		var p := world_to_minimap(entry[0])
 		draw_rect(Rect2(p - Vector2.ONE * UNIT_DOT, Vector2.ONE * UNIT_DOT * 2.0), _team_colour(entry[1]))
 	# Clipped to the map, so it never draws outside the minimap.
-	var view := _view_rect().intersection(Rect2(Vector2.ZERO, MAP_SIZE))
+	var view := _view_rect().intersection(Rect2(Vector2.ZERO, map_px()))
 	if view.has_area():
-		draw_rect(Rect2(world_to_minimap(view.position), view.size / MAP_SIZE * size), VIEW, false, 1.0)
+		draw_rect(Rect2(world_to_minimap(view.position), view.size / map_px() * size), VIEW, false, 1.0)
 	draw_rect(Rect2(Vector2.ZERO, size), FRAME, false, 2.0)
 
 
@@ -121,9 +125,9 @@ func _terrain_texture() -> ImageTexture:
 		return null
 	if map != _terrain_map:
 		_terrain_map = map
-		var image := Image.create(NavGrid.SIZE.x, NavGrid.SIZE.y, false, Image.FORMAT_RGB8)
-		for y in NavGrid.SIZE.y:
-			for x in NavGrid.SIZE.x:
+		var image := Image.create(NavGrid.map_size.x, NavGrid.map_size.y, false, Image.FORMAT_RGB8)
+		for y in NavGrid.map_size.y:
+			for x in NavGrid.map_size.x:
 				image.set_pixel(x, y, TERRAIN_COLOURS[map.terrain_at(Vector2i(x, y))])
 		_terrain = ImageTexture.create_from_image(image)
 	return _terrain
