@@ -5,10 +5,12 @@ extends Node
 ## its owner. Broken blocks are open. Each player gets their own
 ## AStarGrid2D because doors make passability depend on who is walking.
 
-const CELL := 24.0
-## Map size in cells, set per match from its GameMap (small 128 x 72 =
+## 12 px: buildings use blocks of 2 x 2 cells (Building.WALL_BLOCK), maps use
+## tiles of 2 x 2 cells (GameMap), so placement and paths are finer.
+const CELL := 12.0
+## Map size in cells, set per match from its GameMap (small 256 x 144 =
 ## 3072 x 1728 px). Shared by every script, like the old SIZE constant.
-static var map_size := Vector2i(128, 72)
+static var map_size := Vector2i(256, 144)
 
 enum Block { OPEN, WALL, DOOR }
 

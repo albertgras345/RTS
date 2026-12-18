@@ -14,8 +14,9 @@ const STABLE_SCENE := preload("res://scenes/buildings/stable.tscn")
 const STONE_WALL_SCENE := preload("res://scenes/buildings/stone_wall.tscn")
 const CHURCH_SCENE := preload("res://scenes/buildings/church.tscn")
 const FORGE_SCENE := preload("res://scenes/buildings/forge.tscn")
-const CAMP_SIZE := Vector2i(4, 4)
-const STORAGE_SIZE := Vector2i(6, 6)
+## Sizes in cells: always whole wall blocks (Building.WALL_BLOCK).
+const CAMP_SIZE := Vector2i(8, 8)
+const STORAGE_SIZE := Vector2i(12, 12)
 
 const LIST := [
 	{"name": "Lumber camp", "scene": CAMP_SCENE, "size": CAMP_SIZE, "accepts": ResourceNode.Type.WOOD},
@@ -24,22 +25,22 @@ const LIST := [
 	{"name": "Food gatherer", "scene": CAMP_SCENE, "size": CAMP_SIZE, "accepts": ResourceNode.Type.FOOD},
 	{"name": "Storage", "scene": STORAGE_SCENE, "size": STORAGE_SIZE, "accepts": -1},
 	# 2 villagers 4 s after it is finished; a dead one comes back after 15 s.
-	{"name": "House", "scene": HOUSE_SCENE, "size": Vector2i(4, 4), "accepts": -1,
+	{"name": "House", "scene": HOUSE_SCENE, "size": Vector2i(8, 8), "accepts": -1,
 		"unit_scene": WORKER_SCENE,
 		"slots": 2, "first_delay": 4.0, "respawn_delay": 15.0},
 	# 5 troops 4 s after it is finished; each one that dies is replaced
 	# after 10 s.
-	{"name": "Barracks", "scene": BARRACKS_SCENE, "size": Vector2i(6, 6), "accepts": -1,
+	{"name": "Barracks", "scene": BARRACKS_SCENE, "size": Vector2i(12, 12), "accepts": -1,
 		"unit_scene": TROOP_SCENE, "troops": true,
 		"slots": 5, "first_delay": 4.0, "respawn_delay": 10.0,
 		# Troops come out with nothing (fists); equipping them comes later.
 		"loadouts": [[Equipment.Weapon.NONE, Equipment.Armor.NONE, Equipment.Shield.NONE]]},
 	# One horse every 8 s while it has fewer than 5 riderless horses.
-	{"name": "Stable", "scene": STABLE_SCENE, "size": Vector2i(6, 6), "accepts": -1},
+	{"name": "Stable", "scene": STABLE_SCENE, "size": Vector2i(12, 12), "accepts": -1},
 	# Placeholders with no function yet: research (church), metal refining
 	# and weapons (forge).
-	{"name": "Church", "scene": CHURCH_SCENE, "size": Vector2i(6, 6), "accepts": -1},
-	{"name": "Forge", "scene": FORGE_SCENE, "size": Vector2i(5, 5), "accepts": -1},
+	{"name": "Church", "scene": CHURCH_SCENE, "size": Vector2i(12, 12), "accepts": -1},
+	{"name": "Forge", "scene": FORGE_SCENE, "size": Vector2i(10, 10), "accepts": -1},
 	# Dragged out to any length (see StoneWall); "size" is the ghost before
 	# the drag. A ring of them makes a keep.
 	{"name": "Stone wall", "scene": STONE_WALL_SCENE, "accepts": -1, "wall": true,

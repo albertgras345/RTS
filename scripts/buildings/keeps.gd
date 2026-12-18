@@ -9,7 +9,7 @@ extends Node2D
 ## (demolish, or destroying it) opens it.
 
 ## Smallest inside, in cells, that counts as a keep.
-const MIN_CELLS := 4
+const MIN_CELLS := 16
 const REFRESH := 0.5
 
 ## The Buildings node to look in. Set before adding to the tree.

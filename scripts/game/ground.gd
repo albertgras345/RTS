@@ -2,8 +2,9 @@ extends Node2D
 ## The ground: grass tiles over the whole map, then the map's terrain
 ## (GameMap): dark grass and dirt patches, water, fords and rock.
 
-const CELL := NavGrid.CELL
-## World size of one grass tile (four cells).
+## Terrain is drawn per map tile (GameMap.TILE_CELLS cells).
+const CELL := NavGrid.CELL * GameMap.TILE_CELLS
+## World size of one grass texture repeat (four map tiles).
 const TILE := CELL * 4.0
 const WATER := Color("2f5873")
 const FORD := Color("5b8aa0")
@@ -25,7 +26,7 @@ func _ready() -> void:
 
 
 func _draw() -> void:
-	var map_px := Vector2(NavGrid.map_size) * CELL
+	var map_px := Vector2(NavGrid.map_size) * NavGrid.CELL
 	var grass := Sprites.texture("terrain/grass")
 	if grass == null:
 		draw_rect(Rect2(Vector2.ZERO, map_px), Color("2b3a2f"))
@@ -36,8 +37,8 @@ func _draw() -> void:
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	if map == null:
 		return
-	for y in NavGrid.map_size.y:
-		for x in NavGrid.map_size.x:
+	for y in map.size.y:
+		for x in map.size.x:
 			var cell := Vector2i(x, y)
 			var kind := map.terrain_at(cell)
 			if kind != GameMap.Terrain.GRASS:
