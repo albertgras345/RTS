@@ -586,6 +586,10 @@ func _free_team() -> int:
 func _unhandled_input(event: InputEvent) -> void:
 	if not Network.is_online() or match_over or is_out:
 		return
+	# A press on a menu or panel is never a click on the map. Some controls
+	# (option buttons opening their list, the minimap) let it through.
+	if event is InputEventMouseButton and event.pressed and _mouse_over_ui():
+		return
 	if _placing != -1 and _placement_input(event):
 		get_viewport().set_input_as_handled()
 		return
@@ -613,6 +617,12 @@ func _unhandled_input(event: InputEvent) -> void:
 			_order(get_global_mouse_position(), mb.shift_pressed, mb.ctrl_pressed)
 	elif event is InputEventMouseMotion and _dragging:
 		overlay.show_rect(_drag_start, get_global_mouse_position())
+
+
+## True while the mouse is over a HUD control that takes clicks.
+func _mouse_over_ui() -> bool:
+	var hovered := get_viewport().gui_get_hovered_control()
+	return hovered != null and hovered.is_visible_in_tree()
 
 
 # --- Construction (local placement, then a request to the server) ---

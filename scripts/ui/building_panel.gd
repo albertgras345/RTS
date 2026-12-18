@@ -1,7 +1,9 @@
 class_name BuildingPanel
 extends CanvasLayer
 ## Info panel for the building this player has selected: hp, what it
-## stores, its production timers and slots. Local only: it reads the
+## stores, its production timers and slots, and its menu (forge orders,
+## barracks gear, church research, buying carts). Docked bottom-left, where
+## the unit panel sits while units are selected. Local only: it reads the
 ## building's replicated properties every frame and never changes them.
 
 ## Same plain block as the HUD panels.
@@ -119,6 +121,17 @@ func _refresh() -> void:
 	_refresh_research()
 	_refresh_cart_button()
 	panel.show()
+	_fit()
+
+
+## Containers grow on their own but never shrink: keep the panel at its
+## minimum size, pinned to the bottom-left corner.
+func _fit() -> void:
+	var wanted := panel.get_combined_minimum_size()
+	if panel.size.is_equal_approx(wanted):
+		return
+	panel.offset_right = panel.offset_left + wanted.x
+	panel.offset_top = panel.offset_bottom - wanted.y
 
 
 ## The forge's "Make" choice: only for our own forge; locked tiers greyed out.
