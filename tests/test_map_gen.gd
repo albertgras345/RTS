@@ -100,7 +100,7 @@ func _check_map(map_id: int, seed_value: int, size_id: int) -> void:
 		_check(not dry.reachable_from(dry.spawns[0]).has(dry.spawns[1]), label + ": only the fords cross the river")
 	else:
 		_check(rock > 150 * area and ford == 0, label + ": ridges and no river (rock %d)" % rock)
-	_check(map.resources.size() > 60 * area and map.resources.size() < 260 * area, label + ": %d resources" % map.resources.size())
+	_check(map.resources.size() > 60 * area and map.resources.size() < 340 * area, label + ": %d resources" % map.resources.size())
 
 
 func _check_variation(map_id: int) -> void:

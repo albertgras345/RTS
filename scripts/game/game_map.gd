@@ -61,13 +61,18 @@ var size := SMALL_SIZE
 var scale := 1
 ## One Terrain per cell, row by row (index = y * size.x + x).
 var terrain := PackedByteArray()
-## [ResourceNode.Type, cell] per resource node.
+## [ResourceNode.Type, cell] per resource node. Stone and metal come as
+## rocks: several nodes on touching cells, one square each.
 var resources: Array = []
 ## Base centres. Pairs face each other: 0 vs 1 is the 2-player match,
 ## 2 and 3 are for more players.
 var spawns: Array[Vector2i] = []
 
 var _rng := RandomNumberGenerator.new()
+## While building: cell -> group of the node there. Nodes of one group (a
+## grove, a forest, a rock) may touch; other nodes keep a cell apart.
+var _taken: Dictionary[Vector2i, int] = {}
+var _groups := 0
 
 
 static func generate(map_id: int, seed_value: int, map_size := Size.SMALL) -> GameMap:
@@ -169,6 +174,7 @@ func _build(obstacles: bool) -> void:
 	terrain.resize(size.x * size.y)
 	resources.clear()
 	spawns.clear()
+	_taken.clear()
 	match id:
 		Id.RIVERLANDS:
 			_riverlands(obstacles)
@@ -240,37 +246,89 @@ func _clear_bases() -> void:
 					_paint(cell, Terrain.GRASS)
 
 
-## Each top-half base gets the standard clusters, each nudged a little.
-## Extra trees vary the wood a bit from match to match.
+## Each top-half base gets the standard clusters, each nudged a little:
+## a grove of trees where the wood is, one rock for stone and one for
+## metal, berry bushes as they are.
 func _place_base_resources() -> void:
 	for i in range(0, spawns.size(), 2):
 		var base := spawns[i]
 		for entry: Array in BASE_LAYOUT:
 			var shift := Vector2i(_rng.randi_range(-JITTER, JITTER), _rng.randi_range(-JITTER, JITTER))
-			for offset: Vector2i in entry[1]:
-				_add_resource(entry[0], base + offset + shift, true)
-		for extra in _rng.randi_range(0, 2):
-			var near := base + Vector2i(-12 + _rng.randi_range(-1, 1), -7 + 3 * extra)
-			_add_resource(ResourceNode.Type.WOOD, near, true)
+			var offsets: Array = entry[1]
+			var centre: Vector2i = base + shift + offsets[0]
+			match entry[0]:
+				ResourceNode.Type.WOOD:
+					_grow(entry[0], base + shift + Vector2i(-9, -8), _rng.randi_range(9, 12), true)
+				ResourceNode.Type.STONE, ResourceNode.Type.METAL:
+					_grow(entry[0], centre + Vector2i(0, 1), _rng.randi_range(6, 8), true)
+				_:
+					for offset: Vector2i in offsets:
+						_add_resource(entry[0], base + offset + shift, true)
 
 
-## Adds a node if its cell is in the top half, walkable and at least one
-## cell away from other nodes. Neutral nodes also stay out of the bases.
-func _add_resource(type: ResourceNode.Type, cell: Vector2i, in_base := false) -> bool:
+## Adds a node if its cell is in the top half and walkable, and keeps a
+## cell away from nodes of other groups (see _taken). Neutral nodes also
+## stay out of the bases.
+func _add_resource(type: ResourceNode.Type, cell: Vector2i, in_base := false, group := -1) -> bool:
 	if cell.x < 1 or cell.y < 1 or cell.x >= size.x - 1 or cell.y >= size.y / 2 - 1:
 		return false
 	if is_blocked(cell) or (not in_base and _near_spawn(cell, BASE_CLEAR)):
 		return false
-	for entry: Array in resources:
-		var d := ((entry[1] as Vector2i) - cell).abs()
-		if maxi(d.x, d.y) < 2:
-			return false
+	for dx in range(-1, 2):
+		for dy in range(-1, 2):
+			var other: int = _taken.get(cell + Vector2i(dx, dy), -2)
+			if other == -2:
+				continue
+			if (dx == 0 and dy == 0) or group == -1 or other != group:
+				return false
 	resources.append([type, cell])
+	_taken[cell] = group
 	return true
 
 
+## A clump of `count` nodes on touching cells around `centre`: a grove of
+## trees, or a rock of stone or metal squares. Returns how many fit.
+func _grow(type: ResourceNode.Type, centre: Vector2i, count: int, in_base := false) -> int:
+	_groups += 1
+	var group := _groups
+	var cells: Array[Vector2i] = []
+	for attempt in 6:
+		var start := centre + Vector2i(_rng.randi_range(-attempt, attempt), _rng.randi_range(-attempt, attempt))
+		if _add_resource(type, start, in_base, group):
+			cells.append(start)
+			break
+	# Compact: each new node goes on the free side closest to the first one
+	# (a little randomness breaks ties), so rocks come out round-ish.
+	var rejected: Dictionary[Vector2i, bool] = {}
+	var tries := count * 4
+	while cells.size() < count and tries > 0 and not cells.is_empty():
+		tries -= 1
+		var best := Vector2i(-1, -1)
+		var best_score := 1 << 30
+		for cell in cells:
+			for dir in DIRS:
+				var next := cell + dir
+				if _taken.has(next) or rejected.has(next):
+					continue
+				var d := next - cells[0]
+				var score := (d.x * d.x + d.y * d.y) * 4 + _rng.randi_range(0, 5)
+				if score < best_score:
+					best = next
+					best_score = score
+		if best.x < 0:
+			break
+		if _add_resource(type, best, in_base, group):
+			cells.append(best)
+		else:
+			rejected[best] = true  # Can't go there: don't try it again.
+	return cells.size()
+
+
 ## Up to `count` nodes of `type` around `centre`, closest spots first.
+## Stone and metal make one rock of about 3 squares per node asked.
 func _cluster(type: ResourceNode.Type, centre: Vector2i, count: int) -> int:
+	if ResourceNode.is_block_type(type):
+		return _grow(type, centre, count * 3)
 	var placed := 0
 	for ring in 5:
 		for attempt in 8:
@@ -303,15 +361,17 @@ func _blob(start: Vector2i, steps: int, radius: int) -> Array[Vector2i]:
 	return out
 
 
-## A forest: dark ground with trees on every other cell.
+## A forest: dark ground packed with trees.
 func _forest(start: Vector2i, steps: int) -> void:
+	_groups += 1
+	var group := _groups
 	for cell in _blob(start, steps, 1):
 		var kind := terrain_at(cell)
 		if kind == Terrain.WATER or kind == Terrain.FORD or kind == Terrain.ROCK or _near_spawn(cell, BASE_CLEAR):
 			continue
 		_paint(cell, Terrain.DARK_GRASS)
-		if cell.x % 2 == 0 and cell.y % 2 == 0 and _rng.randi_range(0, 9) < 8:
-			_add_resource(ResourceNode.Type.WOOD, cell)
+		if _rng.randi_range(0, 9) < 7:
+			_add_resource(ResourceNode.Type.WOOD, cell, false, group)
 
 
 ## Cosmetic patches of dirt or dark grass on open ground.
@@ -347,8 +407,8 @@ func _riverlands(obstacles: bool) -> void:
 	_clear_bases()
 	_place_base_resources()
 	# Woods on both banks.
-	for _i in _rng.randi_range(5, 7) * k:
-		_forest(_random_cell(Rect2i(4, 2, size.x - 8, half - 4)), _rng.randi_range(18, 34) * k)
+	for _i in _rng.randi_range(3, 5) * k:
+		_forest(_random_cell(Rect2i(4, 2, size.x - 8, half - 4)), _rng.randi_range(9, 17) * k)
 	# Berries along the river, stone and metal in the open.
 	for i in 2 * k:
 		var west := _rng.randi_range(size.x * 5 / 16, size.x * 13 / 32)
@@ -422,7 +482,7 @@ func _highlands(obstacles: bool) -> void:
 	_cluster(ResourceNode.Type.STONE, Vector2i(mid + _rng.randi_range(-7, 7) * k, top + 2 * k), 2 * k)
 	# A few groves and outcrops between the ridges.
 	for _i in _rng.randi_range(3, 4) * k * k:
-		_forest(_random_cell(Rect2i(4, 2, size.x - 8, half - 4)), _rng.randi_range(10, 18) + 4 * (k - 1))
+		_forest(_random_cell(Rect2i(4, 2, size.x - 8, half - 4)), _rng.randi_range(5, 9) + 2 * (k - 1))
 	for _i in k * k:
 		_cluster(ResourceNode.Type.STONE, _random_cell(Rect2i(6, half / 2, size.x / 5, half / 3)), 2)
 		_cluster(ResourceNode.Type.FOOD, _random_cell(Rect2i(size.x * 9 / 16, 4, size.x / 5, half / 3)), 2)
