@@ -83,11 +83,16 @@ static func _ranged_position(unit: Unit, target: Unit) -> Vector2:
 
 ## A spot on a ring round the target, spread out from the other melee allies
 ## on the same target and keeping their order round it so nobody crosses.
+## Never further out than the unit already is: melee troops don't back off.
 static func _surround_position(unit: Unit, target: Unit) -> Vector2:
 	var attackers := _attackers_of(target, null).filter(func(u: Unit) -> bool: return not u.is_ranged())
 	if unit not in attackers:
 		attackers.append(unit)
-	var ring := maxf(unit.attack_range() * 0.7, target.radius() + unit.radius() + 2.0)
+	var touching := target.radius() + unit.radius() + 2.0
+	var ring := maxf(unit.attack_range() * 0.7, touching)
+	# Already closer than the ring: hold that distance instead of stepping
+	# back, so a troop holding a gap doesn't give way when the enemy reaches it.
+	ring = maxf(minf(ring, unit.position.distance_to(target.position)), touching)
 	if attackers.size() == 1:
 		return target.position + (unit.position - target.position).normalized() * ring
 
