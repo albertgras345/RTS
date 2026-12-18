@@ -43,12 +43,20 @@ const LIST := [
 	# Dragged out to any length (see StoneWall); "size" is the ghost before
 	# the drag. A ring of them makes a keep.
 	{"name": "Stone wall", "scene": STONE_WALL_SCENE, "accepts": -1, "wall": true,
-		"size": Vector2i(StoneWall.DEFAULT_LENGTH, StoneWall.THICKNESS)},
+		"size": Vector2i(StoneWall.DEFAULT_BLOCKS * StoneWall.BLOCK, StoneWall.THICKNESS)},
 ]
 
 
 static func size_of(id: int) -> Vector2i:
 	return LIST[id]["size"]
+
+
+## Id of the stone wall type.
+static func wall_id() -> int:
+	for id in LIST.size():
+		if is_wall(id):
+			return id
+	return -1
 
 
 ## True for types placed by dragging a line (stone walls).
