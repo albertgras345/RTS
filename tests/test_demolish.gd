@@ -33,6 +33,8 @@ func _setup() -> void:
 		_check(false, "could not host")
 	main.get_node("Lobby").hide()
 	_game.start_server()
+	DebugSettings.free_buildings = true  # Not about costs (see test_debug_menu).
+	_game._stock[1] = PackedInt32Array([0, 0, 0, 0])  # No starting stock: only the storages count.
 
 
 func _process(delta: float) -> bool:

@@ -54,7 +54,7 @@ class FakeGame extends Node2D:
 				return false
 		return true
 
-	func place_building(peer_id: int, type_id: int, origin: Vector2i) -> Building:
+	func buy_building(peer_id: int, type_id: int, origin: Vector2i) -> Building:
 		if not can_place(type_id, origin):
 			return null
 		var building := BuildingTypes.instantiate(type_id, origin, peer_id, 1)

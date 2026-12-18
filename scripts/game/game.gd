@@ -216,9 +216,7 @@ func add_ai_player() -> void:
 func _add_player(peer_id: int) -> void:
 	var team := _free_team()
 	_teams[peer_id] = team
-	var empty := PackedInt32Array()
-	empty.resize(ResourceNode.TYPE_NAMES.size())
-	_stock[peer_id] = empty
+	_stock[peer_id] = Prices.starting_stock()
 	var base := _spawn_cell(team)
 	if peer_id > 1:
 		_receive_map.rpc_id(peer_id, map.id, map.size_id, map.map_seed)
@@ -314,6 +312,23 @@ func spend(peer_id: int, cost: PackedInt32Array) -> bool:
 	return true
 
 
+## Server only: whether `peer_id` can pay `cost` now. Always true while the
+## debug menu's matching switch is on (free_upgrades for research, else
+## free_buildings).
+func can_pay(peer_id: int, cost: PackedInt32Array, upgrade := false) -> bool:
+	if DebugSettings.free_upgrades if upgrade else DebugSettings.free_buildings:
+		return true
+	return _stock.has(peer_id) and Prices.can_afford(_stock[peer_id], cost)
+
+
+## Server only: charges `cost` (see can_pay and spend). Returns false,
+## taking nothing, if they can't pay.
+func charge(peer_id: int, cost: PackedInt32Array, upgrade := false) -> bool:
+	if DebugSettings.free_upgrades if upgrade else DebugSettings.free_buildings:
+		return true
+	return spend(peer_id, cost)
+
+
 ## Server only: a cart took goods out of a storage (for the forge).
 func _on_storage_taken(peer_id: int, type: ResourceNode.Type, amount: int) -> void:
 	if not _stock.has(peer_id):
@@ -347,7 +362,7 @@ func my_tiers() -> PackedInt32Array:
 
 ## Runs on the server. One of the sender's working churches starts
 ## researching `topic`: the next tier of its track, not already being
-## researched in another church. Charged unless DebugSettings.free_upgrades.
+## researched in another church. Charged (see charge).
 @rpc("any_peer", "call_local", "reliable")
 func request_research(building_name: String, topic: int) -> void:
 	if not multiplayer.is_server():
@@ -363,7 +378,7 @@ func request_research(building_name: String, topic: int) -> void:
 	for other: Building in buildings.get_children():
 		if other is Church and other.owner_peer == sender and (other as Church).researching == topic:
 			return
-	if not DebugSettings.free_upgrades and not spend(sender, Research.cost(topic)):
+	if not charge(sender, Research.cost(topic), true):
 		return
 	church.start(topic)
 
@@ -1134,7 +1149,7 @@ func _run_stable(stable: Stable) -> void:
 			return
 		if not stable.is_working():
 			continue  # Broken: no breeding until repaired.
-		if stable.count_riderless() < Stable.MAX_HORSES:
+		if stable.count_riderless() < Stable.MAX_HORSES and charge(stable.owner_peer, Prices.of_unit("Horse")):
 			var spot := stable.centre() + Vector2(randf_range(-10.0, 10.0), randf_range(-10.0, 10.0))
 			var horse := _spawn_unit(HORSE_SCENE, stable.owner_peer, stable.team, spot)
 			horse.set_meta("home", stable)
@@ -1236,7 +1251,7 @@ func _on_cart_exiting(cart: Cart) -> void:
 
 
 ## Runs on the server. One of the sender's working storages buys another
-## cart (up to Storage.MAX_CARTS). Charged unless DebugSettings.free_buildings.
+## cart (up to Storage.MAX_CARTS). Charged (see charge).
 @rpc("any_peer", "call_local", "reliable")
 func request_buy_cart(building_name: String) -> void:
 	if not multiplayer.is_server():
@@ -1248,7 +1263,7 @@ func request_buy_cart(building_name: String) -> void:
 	if not is_active(sender) or storage == null or storage.owner_peer != sender or storage.is_queued_for_deletion() \
 			or not storage.is_working() or storage.count_carts() >= Storage.MAX_CARTS:
 		return
-	if not DebugSettings.free_buildings and not spend(sender, Prices.of_cart()):
+	if not charge(sender, Prices.of_cart()):
 		return
 	_spawn_cart(storage)
 
@@ -1308,15 +1323,16 @@ func _fill_slot(producer: Producer, slot: int, delay: float) -> void:
 	var timer := get_tree().create_timer(delay * DebugSettings.timer_scale)
 	producer.track_slot(slot, timer)
 	await timer.timeout
-	# Wait while the building is broken or its owner is at the population cap.
-	while is_instance_valid(producer) and is_active(producer.owner_peer) \
-			and (not producer.is_working() or pop_of(producer.owner_peer, producer.makes_troops())
-				>= pop_cap_of(producer.owner_peer, producer.makes_troops())):
+	# Wait while the building is broken, its owner is at the population cap
+	# or can't pay for the unit.
+	var cost := Prices.of_unit(producer.unit_label()) if is_instance_valid(producer) else PackedInt32Array()
+	while is_instance_valid(producer) and is_active(producer.owner_peer) and not _can_fill(producer, cost):
 		producer.set_slot_state(slot, Producer.SLOT_WAITING)
 		await get_tree().create_timer(1.0).timeout
 		if not is_inside_tree():
 			return
-	if not is_instance_valid(producer) or not is_active(producer.owner_peer):
+	if not is_instance_valid(producer) or not is_active(producer.owner_peer) \
+			or not charge(producer.owner_peer, cost):
 		return
 	var spot := producer.centre() + Vector2(randf_range(-6.0, 6.0), randf_range(-6.0, 6.0))
 	var unit := _spawn_unit(producer.unit_scene, producer.owner_peer, producer.team, spot, producer.loadout_of(slot))
@@ -1328,6 +1344,12 @@ func _fill_slot(producer: Producer, slot: int, delay: float) -> void:
 		_send_to_rally(unit, producer)
 	unit.tree_exiting.connect(_on_produced_unit_exiting.bind(unit, producer, slot))
 	producer.set_slot_state(slot, Producer.SLOT_ALIVE)
+
+
+func _can_fill(producer: Producer, cost: PackedInt32Array) -> bool:
+	var troops := producer.makes_troops()
+	return producer.is_working() and pop_of(producer.owner_peer, troops) < pop_cap_of(producer.owner_peer, troops) \
+		and can_pay(producer.owner_peer, cost)
 
 
 ## Units leave the tree when they die (hp <= 0) and also when their player
@@ -1388,9 +1410,7 @@ func request_building_order(unit_names: PackedStringArray, building_name: String
 
 ## Runs on the server. Places a blueprint; the sender's selected workers
 ## start building it (with `queued`, after their current orders: Shift
-## places several buildings in a row). It costs its Prices unless
-## DebugSettings.free_buildings (the default for now); a player who can't pay
-## gets nothing.
+## places several buildings in a row). See buy_building.
 @rpc("any_peer", "call_local", "reliable")
 func request_place(type_id: int, origin: Vector2i, unit_names: PackedStringArray, door_side := 0,
 		size := Vector2i.ZERO, queued := false) -> void:
@@ -1399,14 +1419,9 @@ func request_place(type_id: int, origin: Vector2i, unit_names: PackedStringArray
 	var sender := multiplayer.get_remote_sender_id()
 	if sender == 0:
 		sender = 1
-	var cost := Prices.of_building(type_id)
-	if not DebugSettings.free_buildings and not Prices.can_afford(stock_of(sender), cost):
-		return
-	var building := place_building(sender, type_id, origin, door_side, size)
+	var building := buy_building(sender, type_id, origin, door_side, size)
 	if building == null:
 		return
-	if not DebugSettings.free_buildings:
-		spend(sender, cost)
 	if queued:
 		_queued_peer = sender  # Keeps their queues.
 	var owned := _owned_units(unit_names)
@@ -1418,9 +1433,23 @@ func request_place(type_id: int, origin: Vector2i, unit_names: PackedStringArray
 			(unit as Worker).command_build(building)
 
 
+## Server only: places a blueprint like place_building and charges its
+## Prices (see charge). Returns null, charging nothing, if it doesn't fit
+## or the player can't pay. Players (request_place) and the StrategicAI
+## buy their buildings this way.
+func buy_building(peer_id: int, type_id: int, origin: Vector2i, door_side := 0, size := Vector2i.ZERO) -> Building:
+	var cost := Prices.of_building(type_id, size)
+	if not can_pay(peer_id, cost):
+		return null
+	var building := place_building(peer_id, type_id, origin, door_side, size)
+	if building:
+		charge(peer_id, cost)
+	return building
+
+
 ## Server only: places a blueprint of `type_id` for `peer_id` with its
-## top-left at `origin`, or returns null if it doesn't fit. Used by
-## request_place and by the StrategicAI. `size` is a stone wall's footprint.
+## top-left at `origin`, or returns null if it doesn't fit. Free: tests and
+## buy_building use it. `size` is a stone wall's footprint.
 func place_building(peer_id: int, type_id: int, origin: Vector2i, door_side := 0, size := Vector2i.ZERO) -> Building:
 	if not is_active(peer_id) or not can_place(type_id, origin, peer_id, size):
 		return null

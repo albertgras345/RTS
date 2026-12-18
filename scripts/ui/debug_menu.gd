@@ -179,8 +179,7 @@ func _build() -> void:
 			request_spawn_animals.rpc_id(1, species, game.camera.get_screen_center_position()))
 		animals.add_child(button)
 	_add_button(box, "Reset settings", func() -> void:
-		request_settings.rpc_id(1, {"free_buildings": true, "free_upgrades": true,
-			"no_pop_cap": false, "timer_scale": 1.0, "game_speed": 1.0}))
+		request_settings.rpc_id(1, DebugSettings.DEFAULTS))
 
 
 func _add_check(box: VBoxContainer, key: String, text: String) -> void:

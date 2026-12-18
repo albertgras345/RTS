@@ -83,15 +83,19 @@ func _static_checks() -> void:
 	_check(BuildingTypes.LIST[STORAGE_ID]["name"] == "Storage", "storage id moved")
 	_check(Prices.text(Prices.of_building(STORAGE_ID)) == "Wood 100, Stone 50", "price text")
 
-	# Free (default): no stock needed.
-	_check(DebugSettings.free_buildings, "free buildings on by default")
+	# Paid (default): the starting stock pays, then nothing is left.
+	_check(not DebugSettings.free_buildings, "free buildings off by default")
+	_check(not DebugSettings.free_upgrades, "free upgrades off by default")
+	_check(_game.stock_of(1) == Prices.starting_stock(), "players start with the starting stock")
+	_game._stock[1] = PackedInt32Array([100, 50, 0, 0])  # Exactly one storage.
 	var storage := _place(STORAGE_ID, Vector2i(60, 60)) as Storage
-	_check(storage != null, "free storage placed with an empty stock")
-
-	# Paid: nothing without stock.
-	_debug.request_settings({"free_buildings": false})
-	_check(not DebugSettings.free_buildings, "free buildings off")
+	_check(storage != null, "storage paid from the stock")
 	_check(_place(STORAGE_ID, Vector2i(90, 60)) == null, "can't place without stock")
+
+	# Free: no stock needed.
+	_debug.request_settings({"free_buildings": true})
+	_check(_place(0, Vector2i(60, 90)) != null, "free camp placed with an empty stock")
+	_debug.request_settings({"free_buildings": false})
 
 	# Give, then pay; the price also leaves the storage.
 	_debug.request_give(1000)
@@ -104,7 +108,13 @@ func _static_checks() -> void:
 	_check(stock[0] == 900 and stock[1] == 950, "storage price paid, stock %s" % stock)
 	if storage:
 		_check(storage.stored[0] == 400 and storage.stored[1] == 450, "price taken out of the storage")
-	_debug.request_settings({"free_buildings": true})
+
+	# Walls cost per block; units have prices.
+	var wall := BuildingTypes.wall_id()
+	var four := Vector2i(4 * StoneWall.BLOCK, StoneWall.THICKNESS)
+	_check(Prices.of_building(wall, four)[1] == 4 * Prices.of_building(wall, Vector2i(StoneWall.BLOCK, StoneWall.THICKNESS))[1],
+		"a 4-block wall costs 4 blocks")
+	_check(Prices.of_unit("Troop")[ResourceNode.Type.FOOD] > 0, "troops cost food")
 
 	# Population caps.
 	_debug.request_settings({"no_pop_cap": true})
