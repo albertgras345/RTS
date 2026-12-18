@@ -3,15 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://bv21n3qh8koy7"
-path="res://.godot/imported/deer.png-9db3f3e84d4a99583ad26107a2f6dd70.ctex"
-metadata={
-"vram_texture": false
-}
+valid=false
 
 [deps]
 
 source_file="res://assets/sprites/units/deer.png"
-dest_files=["res://.godot/imported/deer.png-9db3f3e84d4a99583ad26107a2f6dd70.ctex"]
 
 [params]
 
