@@ -224,6 +224,25 @@ func damage_block(index: int, amount: int) -> void:
 		queue_free()
 
 
+## Sum of every block's max hp.
+func max_total_hp() -> int:
+	var sum := 0
+	for i in _blocks.size():
+		sum += max_hp_of(i)
+	return sum
+
+
+## Seconds left on a server timer, rounded to 0.1 s so the replicated value
+## changes at most ten times a second. 0 for no timer.
+static func seconds_left(timer: SceneTreeTimer) -> float:
+	return snappedf(timer.time_left, 0.1) if timer != null and timer.time_left > 0.0 else 0.0
+
+
+## Sum of every block's hp.
+func total_hp() -> int:
+	return _total_hp()
+
+
 func _total_hp() -> int:
 	var sum := 0
 	for value in block_hp:
