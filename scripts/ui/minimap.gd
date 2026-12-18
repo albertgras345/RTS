@@ -1,0 +1,120 @@
+class_name Minimap
+extends Control
+## Bottom-right overview of the whole map: ground, resources, every
+## player's buildings and units (in their team colour) and the camera's
+## view. Left click or drag on it to move the camera there.
+## Local to each peer: it only reads the game, never changes its state.
+
+## How often the map is redrawn, in seconds.
+const REFRESH := 0.1
+const MAP_SIZE := Vector2(NavGrid.SIZE) * NavGrid.CELL
+const GROUND := Color("2b3a2f")
+const FRAME := Color("6b5232")
+const VIEW := Color(1, 1, 1, 0.9)
+## Resources are terrain: plain greys, darker for wood and food, lighter
+## for stone and metal (ResourceNode.Type order).
+const RESOURCE_GREYS: Array[Color] = [Color("1c241e"), Color("9a9a9a"), Color("4c5a4e"), Color("6e6e6e")]
+const UNIT_DOT := 2.0
+
+## Set by main.gd. The minimap draws nothing until it has a game.
+var game: Node2D = null
+var _timer := 0.0
+
+
+func _ready() -> void:
+	mouse_filter = Control.MOUSE_FILTER_STOP
+	tooltip_text = "Minimap: click or drag to move the camera"
+
+
+func _process(delta: float) -> void:
+	_timer -= delta
+	if _timer <= 0.0:
+		_timer = REFRESH
+		queue_redraw()
+
+
+## Map position (world px) -> point on the minimap (local px).
+func world_to_minimap(point: Vector2) -> Vector2:
+	return point / MAP_SIZE * size
+
+
+## Point on the minimap (local px) -> map position (world px), kept on the map.
+func minimap_to_world(point: Vector2) -> Vector2:
+	return (point / size * MAP_SIZE).clamp(Vector2.ZERO, MAP_SIZE)
+
+
+func _gui_input(event: InputEvent) -> void:
+	var on_press: bool = event is InputEventMouseButton and event.pressed \
+			and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT
+	var on_drag: bool = event is InputEventMouseMotion \
+			and ((event as InputEventMouseMotion).button_mask & MOUSE_BUTTON_MASK_LEFT) != 0
+	if on_press or on_drag:
+		move_camera_to(minimap_to_world((event as InputEventMouse).position))
+		accept_event()
+
+
+func move_camera_to(world_point: Vector2) -> void:
+	var camera := _camera()
+	if camera:
+		camera.position = world_point
+		queue_redraw()
+
+
+## What the minimap shows right now, as world-space data:
+## {"resources": [[pos, type]], "blocks": [[pos, team]], "units": [[pos, team]]}.
+## Only standing wall blocks count, so breaches show.
+func markers() -> Dictionary:
+	var out := {"resources": [], "blocks": [], "units": []}
+	if game == null or not is_instance_valid(game):
+		return out
+	for node: ResourceNode in game.get_node("Resources").get_children():
+		if not node.is_depleted():
+			out["resources"].append([node.position, node.type])
+	for building: Building in game.get_node("Buildings").get_children():
+		var blocks := building.blocks()
+		for i in blocks.size():
+			# Unfinished buildings show their whole outline.
+			if building.is_block_standing(i) or not building.is_complete:
+				out["blocks"].append([building.block_centre(i), building.team])
+	for unit: Unit in game.get_node("Units").get_children():
+		out["units"].append([unit.position, unit.team])
+	return out
+
+
+func _draw() -> void:
+	draw_rect(Rect2(Vector2.ZERO, size), GROUND)
+	var marks := markers()
+	for entry: Array in marks["resources"]:
+		var p := world_to_minimap(entry[0])
+		draw_rect(Rect2(p - Vector2(2, 2), Vector2(4, 4)), RESOURCE_GREYS[int(entry[1]) % RESOURCE_GREYS.size()])
+	var cell := world_to_minimap(Vector2.ONE * NavGrid.CELL)
+	for entry: Array in marks["blocks"]:
+		var p := world_to_minimap(entry[0])
+		draw_rect(Rect2(p - cell / 2.0, cell), _team_colour(entry[1]).darkened(0.25))
+	for entry: Array in marks["units"]:
+		var p := world_to_minimap(entry[0])
+		draw_rect(Rect2(p - Vector2.ONE * UNIT_DOT, Vector2.ONE * UNIT_DOT * 2.0), _team_colour(entry[1]))
+	# Clipped to the map, so it never draws outside the minimap.
+	var view := _view_rect().intersection(Rect2(Vector2.ZERO, MAP_SIZE))
+	if view.has_area():
+		draw_rect(Rect2(world_to_minimap(view.position), view.size / MAP_SIZE * size), VIEW, false, 1.0)
+	draw_rect(Rect2(Vector2.ZERO, size), FRAME, false, 2.0)
+
+
+## The part of the map the camera shows, in world px.
+func _view_rect() -> Rect2:
+	var camera := _camera()
+	if camera == null:
+		return Rect2()
+	var seen := get_viewport_rect().size / camera.zoom
+	return Rect2(camera.position - seen / 2.0, seen)
+
+
+func _camera() -> Camera2D:
+	if game == null or not is_instance_valid(game):
+		return null
+	return game.get_node_or_null("Camera") as Camera2D
+
+
+func _team_colour(team: int) -> Color:
+	return Unit.TEAM_COLOURS[team % Unit.TEAM_COLOURS.size()]

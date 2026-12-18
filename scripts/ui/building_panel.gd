@@ -31,7 +31,8 @@ func _ready() -> void:
 
 ## Connected to the game's building_selected_changed.
 func show_building(building: Building) -> void:
-	_building = building
+	# Stone walls have their own menu (WallMenu) in the same spot.
+	_building = null if building is StoneWall else building
 	_refresh()
 
 

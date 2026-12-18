@@ -48,3 +48,7 @@ func _process(delta: float) -> void:
 
 func label() -> String:
 	return "Stable"
+
+
+func can_rally() -> bool:
+	return true

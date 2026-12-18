@@ -80,3 +80,7 @@ func makes_troops() -> bool:
 ## The equipment for the unit in `slot`, or [] for none.
 func loadout_of(slot: int) -> Array:
 	return loadouts[slot % loadouts.size()] if not loadouts.is_empty() else []
+
+
+func can_rally() -> bool:
+	return true
