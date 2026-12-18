@@ -46,10 +46,11 @@ Buildings are **walled enclosures**, not solid blocks: a rectangle of wall block
 
 ## Stone walls and keeps
 
-- **Stone wall** (build menu): press where it starts and drag; it runs straight along the longer axis, 2 cells thick, 2 to 24 long. Blocks have 600 hp (building walls: 300). Workers build each 2-cell cross-section as one, from whichever side they stand on.
+- **Stone wall** (build menu): press where it starts and drag; it runs straight along the longer axis, made of **2 x 2 blocks** (1 to 12 blocks long). Walls snap to a 2-cell block grid so the blocks of walls that meet line up. Each block is one piece with 1200 hp (building walls: 300 per cell): its 4 cells rise together when built (so the last block of a ring can be finished from outside), take every hit together and fall together.
+- **Selected block by block**: clicking a wall selects the block under the cursor. The wall menu shows that block; C (unfinished) or holding Delete removes only that block, and what is left on either side becomes a wall of its own.
 - Your stone walls may touch each other (other buildings still need a free cell). A drag that starts or ends on one of your walls is shortened to join it.
-- **Keep**: when your finished stone walls close an area (at least 4 cells inside), it becomes a keep, labelled "Keep". Any building can be built inside. It stays a keep while breached; removing a wall opens it.
-- **Keep door**: click a wall of a keep, then "Door" in the menu at the bottom. The 2 cross-sections around where you clicked become a door (2 cells wide, so troops get through quickly): your units pass, enemies must break it. Door blocks have 300 hp. A wall can have several doors.
+- **Keep**: when your finished stone walls close an area (at least 4 cells inside), it becomes a keep, labelled "Keep", with a floor (placeholder: a plain muted colour picked from where the keep is, the same on every peer). Any building can be built inside. It stays a keep while breached; removing a wall or a block opens it.
+- **Keep door**: click a block of a keep wall, then "Door" in the menu at the bottom. That whole 2 x 2 block becomes a door, drawn as the regular building door scaled up: your units pass, enemies must break it. A door block has 600 hp. A wall can have several doors.
 
 ## Economy (logistics chain)
 
@@ -139,7 +140,25 @@ Two separate layers:
   - **Keep distance**: ranged troops shoot from where they stand if in range; while reloading they step back from melee enemies closer than 90 px.
   - Not yet: retreating when badly hurt, protecting weaker allies, using terrain.
 
+## Winning and losing
+
+- Each player starts with a **king** (sword, shield, mail, 200 hp, drawn with a crown) next to their troops. He doesn't count towards the troop cap and the strategic AI keeps him at home.
+- A player **loses** when their king dies, when they surrender (Esc menu) or when they leave. Nothing of theirs is removed: their units stop where they stand and can't be ordered, and their buildings stop producing.
+- When only one player is left, they **win** and the match **freezes** for everyone: units, buildings, piles and resources stay exactly as they were. Each player gets a "You won" / "You lost" window with **Return** (main menu) and **View map**, which closes the window so they can look round with the camera (WASD, wheel), with a small "Return to menu" button in the top-right corner. If the host returns to the menu, the others keep their frozen map.
+- With 3 or more players, a defeated player sees "You lost" while the others play on.
+
 ## Open questions
 
 - Population cap, how new units are produced.
 - Map: size, fog of war, terrain types.
+
+## Maps
+
+- The map is 128 x 72 cells (3072 x 1728 px). The host picks it in the lobby ("Map: Random / Riverlands / Highlands"); quick testing: `-- --host --map=highlands --seed=123`. The map name and seed are printed when a match starts, so a map can be replayed exactly.
+- **Method** (`scripts/game/game_map.gd`): one hand-made template per map, like Age of Empires random map scripts, with seeded randomness for the details. Each map is **point-symmetric** (the bottom half is the top half turned 180 degrees), so facing bases get the same ground and resources. A flood fill checks every base reaches the others; a map that fails is drawn again. Considered and not used: pure noise terrain (hard to keep fair and readable), wave function collapse and search-based generation (more work than two maps need).
+- **Sync**: only the server picks the map id and seed. Each client gets the two numbers when it joins and builds the same terrain itself (integer-only randomness). Resource nodes come through the usual spawner.
+- **Terrain**: water and rock block units and buildings (NavGrid walls with owner 0); fords, dirt and dark grass are walkable. Bases (12 cells around each start) are always clear and get the standard resource clusters, slightly shifted each match.
+- **Riverlands**: west against east, a 4-cell river winds down the middle with 2 to 5 fords; woods on both banks, berries near the river, a stone and a metal spot per side.
+- **Highlands**: rocky ridges with passes, small lakes, and a ring of rock around the centre (open north/south or east/west, sometimes both) holding rich stone and metal.
+- Up to 4 bases per map: 0 vs 1 is the 2-player match (opposite corners), 2 and 3 are for more players. With fewer players, the empty bases' resources are free to take.
+- Headless tests that start a match use a plain "Open" map (the old fixed bases, no obstacles), which `Game.map_choice` defaults to.

@@ -1,9 +1,13 @@
 extends Node
 ## Entry point: main menu -> lobby (host / join / vs AI) -> match. Esc in a
-## match opens the pause menu (surrender, exit); F1 the debug menu.
+## match opens the pause menu (surrender, exit); F1 the debug menu. When the
+## match ends (a king dies or a player surrenders) the EndScreen shows the
+## result and lets the player look round the frozen map.
 ##
 ## Quick testing: pass "--host", "--join" or "--ai" (host vs computer) as user arguments
 ## (Debug > Customize Run Instances, after the "--" separator) to skip the lobby.
+## The host can also pick the map with "--map=riverlands" / "--map=highlands"
+## and replay one exactly with "--seed=<number>" (printed when a match starts).
 
 const MINIMAP_SCENE := preload("res://scenes/ui/minimap.tscn")
 const BUILDING_PANEL_SCENE := preload("res://scenes/ui/building_panel.tscn")
@@ -15,6 +19,7 @@ const BUILDING_PANEL_SCENE := preload("res://scenes/ui/building_panel.tscn")
 @onready var pause_menu: CanvasLayer = $PauseMenu
 var debug_menu: CanvasLayer = preload("res://scenes/ui/debug_menu.tscn").instantiate()
 var unit_designer := UnitDesigner.new()
+var end_screen := EndScreen.new()
 
 
 func _ready() -> void:
@@ -63,6 +68,10 @@ func _ready() -> void:
 	wall_menu.keeps = game.keeps
 	wall_menu.door_requested.connect(game.add_keep_door)
 	add_child(wall_menu)
+	end_screen.name = "EndScreen"
+	add_child(end_screen)
+	end_screen.return_requested.connect(_return_to_menu)
+	game.match_ended.connect(_on_match_ended)
 	Network.joined_server.connect(_on_joined)
 	Network.connection_failed.connect(func() -> void: lobby.set_status("Could not connect."))
 	Network.server_closed.connect(_back_to_lobby)
@@ -82,6 +91,12 @@ func _ready() -> void:
 
 
 func _host() -> void:
+	game.map_choice = lobby.map_choice()
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--map="):
+			game.map_choice = GameMap.NAMES.find(arg.trim_prefix("--map=").capitalize())
+		elif arg.begins_with("--seed="):
+			game.map_seed = arg.trim_prefix("--seed=").to_int()
 	var err := Network.host()
 	if err != OK:
 		lobby.set_status("Could not host (error %d). Is port %d in use?" % [err, Network.DEFAULT_PORT])
@@ -118,15 +133,28 @@ func _enter_match() -> void:
 	pause_menu.in_match = true
 
 
-## You lose: the server removes everything of yours, then you leave the
-## match and go back to the main menu. If the host surrenders the match
-## ends for everyone.
+## You lose (the server answers with the result window). Nothing of yours
+## is removed.
 func _surrender() -> void:
 	game.request_surrender.rpc_id(1)
-	await get_tree().create_timer(0.3).timeout
+
+
+func _on_match_ended(won: bool) -> void:
+	pause_menu.hide()
+	pause_menu.in_match = false
+	end_screen.show_result(won)
+
+
+## Return / Return to menu: leave the match and go back to the main menu.
+## If the host leaves, the match ends for everyone still in it.
+func _return_to_menu() -> void:
 	Network.leave()
 	get_tree().reload_current_scene()
 
 
+## The host left. Once the match is over, players keep looking at the frozen
+## map until they press Return to menu themselves.
 func _back_to_lobby() -> void:
+	if game.match_over:
+		return
 	get_tree().reload_current_scene()

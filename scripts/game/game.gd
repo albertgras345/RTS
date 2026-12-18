@@ -12,11 +12,17 @@ signal pop_changed(workers: int, worker_cap: int, troops: int, troop_cap: int)
 signal worker_selected_changed(selected: bool)
 ## Local: the building this player selected, or null (for the info panel).
 signal building_selected_changed(building: Building)
+## Local: the match is over for this player (won or lost). See defeat().
+signal match_ended(won: bool)
 
 const UNIT_SCENE := preload("res://scenes/units/unit.tscn")
 const WORKER_SCENE := preload("res://scenes/units/worker.tscn")
 const CART_SCENE := preload("res://scenes/units/cart.tscn")
 const HORSE_SCENE := preload("res://scenes/units/horse.tscn")
+const KING_SCENE := preload("res://scenes/units/king.tscn")
+## Each player's king: [weapon, armour, shield, cell from the base centre].
+## If he dies his player loses.
+const KING_LOADOUT := [Equipment.Weapon.SWORD, Equipment.Armor.MAIL, Equipment.Shield.ROUND, Vector2i(0, -2)]
 ## A troop mounts its horse once this close (centre to centre, px).
 const MOUNT_REACH := 28.0
 ## A finished storage gets its cart after this many seconds.
@@ -42,19 +48,6 @@ const STARTING_TROOPS := [
 	[Equipment.Weapon.BOW, Equipment.Armor.HARDENED_LEATHER, Equipment.Shield.NONE, Vector2i(1, -2)],
 ]
 const WORKERS_PER_PLAYER := 8
-## Resource clusters around each base, in cells from the base centre:
-## [type, nodes]. Players start with no buildings and place their camps.
-const BASE_LAYOUT := [
-	[ResourceNode.Type.WOOD, [Vector2i(-10, -8), Vector2i(-11, -5), Vector2i(-9, -10), Vector2i(-6, -10)]],
-	[ResourceNode.Type.STONE, [Vector2i(10, -8), Vector2i(10, -5)]],
-	[ResourceNode.Type.METAL, [Vector2i(10, 4), Vector2i(10, 7)]],
-	[ResourceNode.Type.FOOD, [Vector2i(-11, 4), Vector2i(-11, 7)]],
-]
-## Base centres in cells. The layout spans about 22 x 18 cells.
-const SPAWN_CELLS: Array[Vector2i] = [
-	Vector2i(14, 11), Vector2i(65, 33), Vector2i(65, 11), Vector2i(14, 33),
-	Vector2i(40, 11), Vector2i(40, 33),
-]
 ## Owner id for the computer opponent. Real peer ids are always positive.
 const AI_PEER_ID := -1
 const CLICK_RADIUS := 16.0
@@ -96,11 +89,26 @@ var order_queue := OrderQueue.new()
 var _queued_peer := 0
 ## Finds and labels keeps (rings of stone walls), on every peer.
 var keeps: Keeps
+## The map of this match (bases, terrain, resources). Every peer generates
+## it from the id and seed the server picked (see GameMap). Null before.
+var map: GameMap = null
+## Server: map to play (GameMap.Id, -1 = random) and seed (0 = random).
+## main.gd sets them from the lobby before start_server(); the default, a
+## plain open map, is for the headless tests.
+var map_choice: int = GameMap.Id.OPEN
+var map_seed := 0
 ## Local: cell where the stone wall drag started, or NO_CELL.
 var _wall_from := NO_CELL
 ## Local: where the selected building was clicked (a keep door goes there).
 var _selected_point := Vector2.ZERO
 const NO_CELL := Vector2i(-1, -1)
+## Every peer: true once the match is over. Everything stays where it was,
+## frozen, so players can look round the map (see _freeze).
+var match_over := false
+## Local: this player lost but the match goes on for the others.
+var is_out := false
+## Server only: players who lost (king killed, surrendered or left).
+var _defeated: Array[int] = []
 
 
 func _ready() -> void:
@@ -118,6 +126,9 @@ func _ready() -> void:
 	keeps.name = "Keeps"
 	keeps.buildings = buildings
 	add_child(keeps)
+	var floors := keeps.floor_layer()
+	add_child(floors)
+	move_child(floors, get_node("Ground").get_index() + 1)  # Above the grass, below everything else.
 
 
 ## Checked every frame so the build menu also closes when the selected
@@ -154,8 +165,16 @@ func _on_unit_added(node: Node) -> void:
 
 ## Called by main.gd on the host once the server is up.
 func start_server() -> void:
+	var map_id := map_choice if map_choice >= 0 else randi() % GameMap.NAMES.size()
+	var seed_value := map_seed if map_seed != 0 else randi_range(1, 0x7fffffff)
+	_load_map(map_id, seed_value)
+	for entry: Array in map.resources:
+		var node: ResourceNode = RESOURCE_SCENE.instantiate()
+		node.type = entry[0]
+		node.position = NavGrid.centre_of(entry[1])
+		resources.add_child(node, true)
 	Network.player_joined.connect(_add_player)
-	Network.player_left.connect(_remove_player)
+	Network.player_left.connect(defeat)
 	_add_player(1)
 
 
@@ -167,7 +186,7 @@ func add_ai_player() -> void:
 	var ai := StrategicAI.new()
 	ai.name = "AI"
 	ai.peer_id = AI_PEER_ID
-	ai.base_cell = SPAWN_CELLS[_teams[AI_PEER_ID] % SPAWN_CELLS.size()]
+	ai.base_cell = _spawn_cell(_teams[AI_PEER_ID])
 	ai.game = self
 	add_child(ai)
 
@@ -178,14 +197,9 @@ func _add_player(peer_id: int) -> void:
 	var empty := PackedInt32Array()
 	empty.resize(ResourceNode.TYPE_NAMES.size())
 	_stock[peer_id] = empty
-	var base := SPAWN_CELLS[team % SPAWN_CELLS.size()]
-
-	for entry: Array in BASE_LAYOUT:
-		for offset: Vector2i in entry[1]:
-			var node: ResourceNode = RESOURCE_SCENE.instantiate()
-			node.type = entry[0]
-			node.position = NavGrid.centre_of(base + offset)
-			resources.add_child(node, true)
+	var base := _spawn_cell(team)
+	if peer_id > 1:
+		_receive_map.rpc_id(peer_id, map.id, map.map_seed)
 
 	# Troops and workers start in the middle of the base.
 	for loadout: Array in STARTING_TROOPS:
@@ -193,12 +207,14 @@ func _add_player(peer_id: int) -> void:
 	for i in WORKERS_PER_PLAYER:
 		var cell := base + Vector2i(i - WORKERS_PER_PLAYER / 2, 1)
 		_spawn_unit(WORKER_SCENE, peer_id, team, NavGrid.centre_of(cell))
+	var king := _spawn_unit(KING_SCENE, peer_id, team, NavGrid.centre_of(base + KING_LOADOUT[3]), KING_LOADOUT)
+	king.tree_exiting.connect(_on_king_exiting.bind(king))
 	_send_stock(peer_id)
 
 
 ## Server only (debug menu): a unit for an existing player, or null.
 func spawn_for(peer_id: int, scene: PackedScene, pos: Vector2, loadout: Array = []) -> Unit:
-	if not _teams.has(peer_id):
+	if not is_active(peer_id):
 		return null
 	return _spawn_unit(scene, peer_id, _teams[peer_id], pos, loadout)
 
@@ -255,7 +271,7 @@ func spend(peer_id: int, cost: PackedInt32Array) -> bool:
 
 
 func _send_stock(peer_id: int) -> void:
-	if peer_id < 0:
+	if peer_id < 0 or not _is_connected(peer_id):
 		return  # The AI has no screen to show it on.
 	_receive_stock.rpc_id(peer_id, _stock[peer_id])
 
@@ -271,30 +287,117 @@ func is_placing() -> bool:
 	return _placing != -1
 
 
-## Runs on the server. The sender gives up: all their units and buildings
-## are removed (they then leave the match).
+## Runs on the server. The sender gives up: they lose, but nothing of
+## theirs is removed (see defeat).
 @rpc("any_peer", "call_local", "reliable")
 func request_surrender() -> void:
 	if not multiplayer.is_server():
 		return
 	var sender := multiplayer.get_remote_sender_id()
-	_remove_player(sender if sender != 0 else 1)
+	defeat(sender if sender != 0 else 1)
 
 
-func _remove_player(peer_id: int) -> void:
-	_teams.erase(peer_id)
-	_stock.erase(peer_id)
+## Server only: a king died. Only a death counts, not the scene closing.
+func _on_king_exiting(king: King) -> void:
+	if king.hp <= 0 and is_inside_tree():
+		defeat(king.owner_peer)
+
+
+## Server only: `peer_id` has lost (king killed, surrendered or left). Their
+## units and buildings stay where they are, but they can't give orders and
+## nothing more is produced for them. Once one player (or none) is left,
+## that player wins and the match freezes for everyone.
+func defeat(peer_id: int) -> void:
+	if not multiplayer.is_server() or match_over or not _teams.has(peer_id) or peer_id in _defeated:
+		return
+	_defeated.append(peer_id)
+	if peer_id == AI_PEER_ID and has_node("AI"):
+		get_node("AI").queue_free()
 	for unit: Unit in units.get_children():
 		if unit.owner_peer == peer_id:
-			unit.queue_free()
-	for building: Building in buildings.get_children():
-		if building.owner_peer == peer_id:
-			building.queue_free()
+			order_queue.clear(unit)
+			_mounting.erase(unit)
+			unit.command_move(unit.position)  # Stop where they stand.
+	_send_result(peer_id, false)
+	var left: Array[int] = []
+	for player: int in _teams:
+		if player not in _defeated:
+			left.append(player)
+	if left.size() <= 1:
+		for player in left:
+			_send_result(player, true)
+		if has_node("AI"):
+			get_node("AI").queue_free()
+		_freeze.rpc()
+
+
+## Server only: whether `peer_id` still plays (in the match, not defeated,
+## match not over). Requests and production check it.
+func is_active(peer_id: int) -> bool:
+	return _teams.has(peer_id) and not match_over and peer_id not in _defeated
+
+
+func _is_connected(peer_id: int) -> bool:
+	return peer_id == 1 or peer_id in multiplayer.get_peers()
+
+
+func _send_result(peer_id: int, won: bool) -> void:
+	if peer_id > 0 and _is_connected(peer_id):
+		_show_result.rpc_id(peer_id, won)
+
+
+## Runs on the player whose match is over (the host included).
+@rpc("authority", "call_local", "reliable")
+func _show_result(won: bool) -> void:
+	if not won:
+		is_out = true
+		_clear_local_selection()
+	match_ended.emit(won)
+
+
+## Every peer: the match is over. Units, buildings, piles and resources stop
+## where they are (nothing is removed) and input only moves the camera.
+@rpc("authority", "call_local", "reliable")
+func _freeze() -> void:
+	match_over = true
+	for node: Node in [units, buildings, piles, resources, order_queue]:
+		node.process_mode = Node.PROCESS_MODE_DISABLED
+	_clear_local_selection()
+
+
+func _clear_local_selection() -> void:
+	cancel_placing()
+	_dragging = false
+	overlay.clear()
+	for unit: Unit in units.get_children():
+		unit.selected = false
+	_set_selected_building(null)
+
+
+## Every peer: builds the map and blocks its water and rock for pathfinding.
+func _load_map(map_id: int, seed_value: int) -> void:
+	map = GameMap.generate(map_id, seed_value)
+	var nav := $NavGrid as NavGrid
+	for cell in map.blocked_cells():
+		nav.set_block(cell, NavGrid.Block.WALL, 0)
+	$Ground.set("map", map)
+	print("Map: %s, seed %d" % [GameMap.display_name(map.id), map.map_seed])
+
+
+## Sent by the server to each client as it joins.
+@rpc("authority", "call_remote", "reliable")
+func _receive_map(map_id: int, seed_value: int) -> void:
+	_load_map(map_id, seed_value)
+
+
+## Base centre of a team slot (more players than bases share them).
+func _spawn_cell(team: int) -> Vector2i:
+	return map.spawns[team % map.spawns.size()]
 
 
 func _free_team() -> int:
 	var used := _teams.values()
-	for slot in SPAWN_CELLS.size():
+	for slot in map.spawns.size():
 		if slot not in used:
 			return slot
 	return _teams.size()
@@ -303,7 +406,7 @@ func _free_team() -> int:
 # --- Input (runs on every peer, for that peer's own units) ---
 
 func _unhandled_input(event: InputEvent) -> void:
-	if not Network.is_online():
+	if not Network.is_online() or match_over or is_out:
 		return
 	if _placing != -1 and _placement_input(event):
 		get_viewport().set_input_as_handled()
@@ -402,7 +505,7 @@ func _ghost_rect() -> Rect2i:
 		return Rect2i(_ghost_origin(), BuildingTypes.size_of(_placing))
 	var mouse := NavGrid.cell_of(get_global_mouse_position())
 	if _wall_from == NO_CELL:
-		return StoneWall.drag_rect(mouse, mouse + Vector2i(StoneWall.DEFAULT_LENGTH - 1, 0))
+		return StoneWall.drag_rect(mouse, mouse + Vector2i((StoneWall.DEFAULT_BLOCKS - 1) * StoneWall.BLOCK, 0))
 	return StoneWall.trim(StoneWall.drag_rect(_wall_from, mouse), _own_wall_rects(multiplayer.get_unique_id()))
 
 
@@ -424,7 +527,7 @@ func _update_ghost() -> void:
 
 
 ## True if building `type_id` fits with its top-left at `origin`: inside the
-## map, at least one free cell from other buildings, and no resource inside.
+## map, not on water or rock, at least one free cell from other buildings, and no resource inside.
 ## A stone wall (`size` = its dragged footprint) may touch our other stone
 ## walls, so they can close a keep.
 ## Runs on every peer (for the green/red ghost) and on the server to check.
@@ -436,10 +539,12 @@ func can_place(type_id: int, origin: Vector2i, peer_id := 0, size := Vector2i.ZE
 	var wall := BuildingTypes.is_wall(type_id)
 	if wall and size == Vector2i.ZERO:
 		size = BuildingTypes.size_of(type_id)
-	if wall and not StoneWall.is_valid_size(size):
+	if wall and not StoneWall.is_valid_rect(Rect2i(origin, size)):
 		return false
 	var rect := Rect2i(origin, size if wall else BuildingTypes.size_of(type_id))
 	if not Rect2i(Vector2i.ZERO, NavGrid.SIZE).encloses(rect):
+		return false
+	if map and map.is_area_blocked(rect):
 		return false
 	for building: Building in buildings.get_children():
 		var gap := 0 if wall and building is StoneWall and building.owner_peer == peer_id else 1
@@ -479,6 +584,8 @@ func _select(from: Vector2, to: Vector2, add: bool) -> void:
 	if building and building.owner_peer != multiplayer.get_unique_id():
 		building = null
 	_selected_point = to
+	if building is StoneWall:  # Walls are selected block by block.
+		(building as StoneWall).selected_block = (building as StoneWall).block_index_at(to)
 	_set_selected_building(building)
 
 
@@ -506,11 +613,30 @@ func request_keep_door(wall_name: String, point: Vector2) -> void:
 	if sender == 0:
 		sender = 1
 	var wall := buildings.get_node_or_null(NodePath(wall_name)) as StoneWall
-	if wall == null or wall.owner_peer != sender or not wall.is_complete or wall.is_queued_for_deletion():
+	if not is_active(sender) or wall == null or wall.owner_peer != sender or not wall.is_complete or wall.is_queued_for_deletion():
 		return
 	keeps.refresh()
 	if keeps.is_keep_wall(wall):
 		wall.add_door_at(point)
+
+
+## Server only: removes block `block` of `wall`. What is left on either
+## side becomes a wall of its own, with the same state block by block.
+func _remove_wall_block(wall: StoneWall, block: int) -> void:
+	var pieces := wall.pieces_without(clampi(block, 0, wall.block_count() - 1))
+	var peer := wall.owner_peer
+	var team := wall.team
+	buildings.remove_child(wall)  # Frees its cells now, before the pieces claim them.
+	wall.queue_free()
+	for piece in pieces:
+		var rect: Rect2i = piece["rect"]
+		var part := BuildingTypes.instantiate(BuildingTypes.wall_id(), rect.position, peer, team, rect.size) as StoneWall
+		part.block_hp = piece["block_hp"]
+		part.standing = piece["standing"]
+		part.door_cells = piece["door_cells"]
+		part.is_complete = piece["is_complete"]
+		part.destroyed.connect(_release_building.bind(part))
+		buildings.add_child(part, true)
 
 
 func _set_selected_building(building: Building) -> void:
@@ -527,7 +653,8 @@ func _set_selected_building(building: Building) -> void:
 # --- Cancelling and demolishing (local input, then a request) ---
 
 ## C cancels the selected building while it is unfinished, even half built.
-## Delete held for DEMOLISH_HOLD seconds demolishes it once finished.
+## Delete held for DEMOLISH_HOLD seconds demolishes it once finished. Both
+## take only the selected block of a stone wall.
 func _demolish_tick(delta: float) -> void:
 	if not is_instance_valid(_selected_building) or _selected_building.is_queued_for_deletion():
 		_selected_building = null
@@ -540,31 +667,41 @@ func _demolish_tick(delta: float) -> void:
 	_delete_held += delta
 	_selected_building.demolish_progress = clampf(_delete_held / DEMOLISH_HOLD, 0.0, 1.0)
 	if _delete_held >= DEMOLISH_HOLD:
-		request_remove.rpc_id(1, _selected_building.name)
+		_request_remove_selected()
 		_set_selected_building(null)
 
 
 func _cancel_selected_building() -> bool:
 	if not is_instance_valid(_selected_building) or _selected_building.is_complete:
 		return false
-	request_remove.rpc_id(1, _selected_building.name)
+	_request_remove_selected()
 	_set_selected_building(null)
 	return true
+
+
+## A stone wall loses only its selected block; any other building goes.
+func _request_remove_selected() -> void:
+	var wall := _selected_building as StoneWall
+	request_remove.rpc_id(1, _selected_building.name, wall.selected_block if wall else -1)
 
 
 ## Runs on the server. Removes one of the sender's buildings: an unfinished
 ## one at any stage (cancel), or a finished one (demolish). Goods held in
 ## it drop to the ground; units it made stay. Its blocks free their cells
-## on exit.
+## on exit. For a stone wall, `wall_block` removes only that block.
 @rpc("any_peer", "call_local", "reliable")
-func request_remove(building_name: String) -> void:
+func request_remove(building_name: String, wall_block := -1) -> void:
 	if not multiplayer.is_server():
 		return
 	var sender := multiplayer.get_remote_sender_id()
 	if sender == 0:
 		sender = 1
 	var building := buildings.get_node_or_null(NodePath(building_name)) as Building
-	if building == null or building.owner_peer != sender or building.is_queued_for_deletion():
+	if not is_active(sender) or building == null or building.owner_peer != sender \
+			or building.is_queued_for_deletion():
+		return
+	if building is StoneWall and wall_block != -1:
+		_remove_wall_block(building as StoneWall, wall_block)
 		return
 	_release_building(building)
 	building.queue_free()
@@ -714,6 +851,8 @@ func _owned_units(unit_names: PackedStringArray) -> Array[Unit]:
 	if sender == 0:
 		sender = 1
 	var owned: Array[Unit] = []
+	if not is_active(sender):
+		return owned  # Lost, or the match is over.
 	for unit_name in unit_names:
 		var unit := units.get_node_or_null(NodePath(unit_name)) as Unit
 		if unit and unit.owner_peer == sender and not unit.is_queued_for_deletion():
@@ -768,7 +907,7 @@ func _run_stable(stable: Stable) -> void:
 		var timer := get_tree().create_timer(Stable.BREED_TIME * DebugSettings.timer_scale)
 		stable.track_breed(timer)
 		await timer.timeout
-		if not is_instance_valid(stable) or not _teams.has(stable.owner_peer):
+		if not is_instance_valid(stable) or not is_active(stable.owner_peer):
 			return
 		if not stable.is_working():
 			continue  # Broken: no breeding until repaired.
@@ -790,7 +929,7 @@ func request_rally(building_name: String, point: Vector2) -> void:
 	if sender == 0:
 		sender = 1
 	var building := buildings.get_node_or_null(NodePath(building_name)) as Building
-	if building == null or building.owner_peer != sender or not building.can_rally() \
+	if not is_active(sender) or building == null or building.owner_peer != sender or not building.can_rally() \
 			or building.is_queued_for_deletion():
 		return
 	var on_itself := building.footprint().has_point(NavGrid.cell_of(point))
@@ -830,7 +969,7 @@ func _on_storage_completed(storage: Storage) -> void:
 	var timer := get_tree().create_timer(CART_DELAY * DebugSettings.timer_scale)
 	storage.track_cart(timer)
 	await timer.timeout
-	if not is_instance_valid(storage) or not _teams.has(storage.owner_peer):
+	if not is_instance_valid(storage) or not is_active(storage.owner_peer):
 		return
 	_spawn_cart(storage)
 
@@ -853,7 +992,7 @@ func _on_cart_exiting(cart: Cart) -> void:
 	var timer := get_tree().create_timer(CART_RESPAWN * DebugSettings.timer_scale)
 	storage.track_cart(timer)
 	await timer.timeout
-	if not is_instance_valid(storage) or storage.is_queued_for_deletion() or not _teams.has(storage.owner_peer):
+	if not is_instance_valid(storage) or storage.is_queued_for_deletion() or not is_active(storage.owner_peer):
 		return
 	for unit in units.get_children():
 		if unit is Cart and unit.home == storage and not unit.is_queued_for_deletion():
@@ -878,14 +1017,14 @@ func _fill_slot(producer: Producer, slot: int, delay: float) -> void:
 	producer.track_slot(slot, timer)
 	await timer.timeout
 	# Wait while the building is broken or its owner is at the population cap.
-	while is_instance_valid(producer) and _teams.has(producer.owner_peer) \
+	while is_instance_valid(producer) and is_active(producer.owner_peer) \
 			and (not producer.is_working() or pop_of(producer.owner_peer, producer.makes_troops())
 				>= pop_cap_of(producer.owner_peer, producer.makes_troops())):
 		producer.set_slot_state(slot, Producer.SLOT_WAITING)
 		await get_tree().create_timer(1.0).timeout
 		if not is_inside_tree():
 			return
-	if not is_instance_valid(producer) or not _teams.has(producer.owner_peer):
+	if not is_instance_valid(producer) or not is_active(producer.owner_peer):
 		return
 	var spot := producer.centre() + Vector2(randf_range(-6.0, 6.0), randf_range(-6.0, 6.0))
 	var unit := _spawn_unit(producer.unit_scene, producer.owner_peer, producer.team, spot, producer.loadout_of(slot))
@@ -982,7 +1121,7 @@ func request_place(type_id: int, origin: Vector2i, unit_names: PackedStringArray
 ## top-left at `origin`, or returns null if it doesn't fit. Used by
 ## request_place and by the StrategicAI. `size` is a stone wall's footprint.
 func place_building(peer_id: int, type_id: int, origin: Vector2i, door_side := 0, size := Vector2i.ZERO) -> Building:
-	if not _teams.has(peer_id) or not can_place(type_id, origin, peer_id, size):
+	if not is_active(peer_id) or not can_place(type_id, origin, peer_id, size):
 		return null
 	var building := BuildingTypes.instantiate(type_id, origin, peer_id, _teams[peer_id], size)
 	building.door_side = clampi(door_side, 0, 3)
@@ -1057,8 +1196,9 @@ func pop_of(peer_id: int, troops: bool) -> int:
 	return count
 
 
+## The king doesn't count: he is not made, and nobody should lose a slot to him.
 func _is_troop(unit: Unit) -> bool:
-	return unit.can_equip() and not unit is Worker
+	return unit.can_equip() and not unit is Worker and not unit is King
 
 
 ## Server only: workers and troops have separate caps. Each starts at what
@@ -1077,8 +1217,8 @@ func pop_cap_of(peer_id: int, troops: bool) -> int:
 
 func _send_pop() -> void:
 	for peer_id: int in _teams:
-		if peer_id < 0:
-			continue  # The AI has no screen.
+		if peer_id < 0 or not _is_connected(peer_id):
+			continue  # The AI has no screen; a player who left has none either.
 		var now := [pop_of(peer_id, false), pop_cap_of(peer_id, false), pop_of(peer_id, true), pop_cap_of(peer_id, true)]
 		if _pop_sent.get(peer_id) != now:
 			_pop_sent[peer_id] = now

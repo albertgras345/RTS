@@ -19,10 +19,14 @@ const UNIT_DOT := 2.0
 ## Set by main.gd. The minimap draws nothing until it has a game.
 var game: Node2D = null
 var _timer := 0.0
+## The map's terrain, one pixel per cell, built once per map.
+var _terrain: ImageTexture = null
+var _terrain_map: GameMap = null
 
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
+	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST  # Crisp terrain cells.
 	tooltip_text = "Minimap: click or drag to move the camera"
 
 
@@ -83,6 +87,9 @@ func markers() -> Dictionary:
 
 func _draw() -> void:
 	draw_rect(Rect2(Vector2.ZERO, size), GROUND)
+	var terrain := _terrain_texture()
+	if terrain:
+		draw_texture_rect(terrain, Rect2(Vector2.ZERO, size), false)
 	var marks := markers()
 	for entry: Array in marks["resources"]:
 		var p := world_to_minimap(entry[0])
@@ -102,6 +109,26 @@ func _draw() -> void:
 
 
 ## The part of the map the camera shows, in world px.
+## Colour of each terrain kind on the minimap (GameMap.Terrain order).
+const TERRAIN_COLOURS: Array[Color] = [
+	GROUND, Color("243024"), Color("3d3a2c"), Color("2f5873"), Color("5b8aa0"), Color("6d6760"),
+]
+
+
+func _terrain_texture() -> ImageTexture:
+	var map: GameMap = game.get("map") if game and is_instance_valid(game) else null
+	if map == null:
+		return null
+	if map != _terrain_map:
+		_terrain_map = map
+		var image := Image.create(NavGrid.SIZE.x, NavGrid.SIZE.y, false, Image.FORMAT_RGB8)
+		for y in NavGrid.SIZE.y:
+			for x in NavGrid.SIZE.x:
+				image.set_pixel(x, y, TERRAIN_COLOURS[map.terrain_at(Vector2i(x, y))])
+		_terrain = ImageTexture.create_from_image(image)
+	return _terrain
+
+
 func _view_rect() -> Rect2:
 	var camera := _camera()
 	if camera == null:
