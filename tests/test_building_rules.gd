@@ -52,19 +52,19 @@ func _process(delta: float) -> bool:
 	match _phase:
 		0:
 			# 1. Rotation.
-			var left := _game.place_building(1, HOUSE_ID, Vector2i(40, 30), Building.Side.LEFT) as Building
-			_check(left != null and left.blocks()[left.door_index()] == Vector2i(40, 32), "door should be in the left wall")
+			var left := _game.place_building(1, HOUSE_ID, Vector2i(80, 60), Building.Side.LEFT) as Building
+			_check(left != null and left.blocks()[left.door_index()] == Vector2i(80, 64), "door should be in the left wall")
 			_game.request_remove(left.name)
 			# 2. Placement: an enemy in the way blocks, our own unit doesn't.
-			_enemy = _game._spawn_unit(_game.UNIT_SCENE, ENEMY, 3, NavGrid.centre_of(Vector2i(31, 21)))
-			_check(not _game.can_place(HOUSE_ID, Vector2i(30, 20), 1), "an enemy unit should block placement")
-			_enemy.position = NavGrid.centre_of(Vector2i(60, 40))
+			_enemy = _game._spawn_unit(_game.UNIT_SCENE, ENEMY, 3, NavGrid.centre_of(Vector2i(62, 42)))
+			_check(not _game.can_place(HOUSE_ID, Vector2i(60, 40), 1), "an enemy unit should block placement")
+			_enemy.position = NavGrid.centre_of(Vector2i(120, 80))
 			for unit in _game.units.get_children():
 				if unit.owner_peer == 1 and unit.can_equip():
 					_own = unit
 					break
-			_own.position = NavGrid.centre_of(Vector2i(31, 21))
-			_house = _game.place_building(1, HOUSE_ID, Vector2i(30, 20))
+			_own.position = NavGrid.centre_of(Vector2i(62, 42))
+			_house = _game.place_building(1, HOUSE_ID, Vector2i(60, 40))
 			_check(_house != null, "our own unit should not block placement")
 			_next()
 		1:
@@ -92,12 +92,12 @@ func _process(delta: float) -> bool:
 		2:
 			_check(_game.pop_cap_of(1, false) == _mark_cap, "cap drops back when the house is gone")
 			# 4. Blueprint falls at the first hit.
-			var plan: Building = _game.place_building(1, HOUSE_ID, Vector2i(30, 20))
+			var plan: Building = _game.place_building(1, HOUSE_ID, Vector2i(60, 40))
 			plan.damage_block(0, 1)
 			_check(plan.is_queued_for_deletion(), "an empty blueprint falls at the first hit")
 			# 5. Storages.
-			_store_a = _game.place_building(1, STORAGE_ID, Vector2i(36, 22)) as Storage
-			_store_b = _game.place_building(1, STORAGE_ID, Vector2i(50, 22)) as Storage
+			_store_a = _game.place_building(1, STORAGE_ID, Vector2i(72, 44)) as Storage
+			_store_b = _game.place_building(1, STORAGE_ID, Vector2i(100, 44)) as Storage
 			for s: Building in [_store_a, _store_b]:
 				while s.needs_work():
 					s.work_block(s.next_block_to_work(s.centre()), 1000)

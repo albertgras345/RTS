@@ -14,8 +14,10 @@ extends Node2D
 ## An unfinished one can be hit too, and is destroyed when nothing of it is
 ## left (a blueprint nobody started falls at the first hit).
 ##
-## The node sits at the top-left corner of its first cell. Blocks are listed
-## clockwise from the top-left corner, so every peer builds the same list.
+## The node sits at the top-left corner of its first cell. Each wall block
+## is WALL_BLOCK x WALL_BLOCK cells; blocks() gives each block's top-left cell,
+## listed clockwise from the top-left corner, so every peer builds the same
+## list.
 
 signal completed
 ## Server only: emitted just before the building is freed for damage.
@@ -27,6 +29,8 @@ enum Side { BOTTOM, LEFT, TOP, RIGHT }
 const BROKEN_AT := 0.5
 const DESTROYED_AT := 0.8
 
+## Cells per side of a wall block.
+const WALL_BLOCK := 2
 const WALL_HP := 300
 const DOOR_HP := 120
 const WALL_COLOUR := Color("8d8478")
@@ -42,8 +46,8 @@ const DOOR_COLOUR := Color("7a5230")
 		team = value
 		queue_redraw()
 
-## Outer size in cells, walls included. Minimum 3 x 3.
-@export var size_cells := Vector2i(6, 5)
+## Outer size in cells, walls included: whole blocks, at least 3 x 3 blocks.
+@export var size_cells := Vector2i(12, 10)
 
 ## The wall the door is in (Side). Set before it enters the tree.
 @export var door_side := 0
@@ -115,8 +119,14 @@ func _ready() -> void:
 func _exit_tree() -> void:
 	var nav := _nav()
 	if nav:
-		for cell in _blocks:
-			nav.set_block(cell, NavGrid.Block.OPEN, owner_peer)
+		for i in _blocks.size():
+			for cell in block_cells(i):
+				nav.set_block(cell, NavGrid.Block.OPEN, owner_peer)
+		# A stone wall split in two (one block demolished) is replaced by
+		# new walls on the same cells, which may have entered first.
+		for other: Building in get_tree().get_nodes_in_group("buildings"):
+			if other != self and other.footprint().intersects(footprint()):
+				other._sync_nav(PackedByteArray())
 
 
 ## Cell of this building's top-left corner.
@@ -132,6 +142,21 @@ func blocks() -> Array[Vector2i]:
 	return _blocks
 
 
+## Cells per side of one entry of blocks(). StoneWall lists single cells.
+func _span() -> int:
+	return WALL_BLOCK
+
+
+## Every cell that block `index` covers.
+func block_cells(index: int) -> Array[Vector2i]:
+	var out: Array[Vector2i] = []
+	var span := _span()
+	for y in span:
+		for x in span:
+			out.append(_blocks[index] + Vector2i(x, y))
+	return out
+
+
 func door_index() -> int:
 	return _door_index
 
@@ -145,7 +170,7 @@ func max_hp_of(index: int) -> int:
 
 
 func block_centre(index: int) -> Vector2:
-	return NavGrid.centre_of(_blocks[index])
+	return (Vector2(_blocks[index]) + Vector2.ONE * _span() / 2.0) * NavGrid.CELL
 
 
 func is_block_standing(index: int) -> bool:
@@ -193,7 +218,8 @@ func next_block_to_work(from: Vector2) -> int:
 
 ## Interior (inside the walls) in world space.
 func interior_rect() -> Rect2:
-	return Rect2(position + Vector2.ONE * NavGrid.CELL, Vector2(size_cells - Vector2i(2, 2)) * NavGrid.CELL)
+	var wall := _span() * NavGrid.CELL
+	return Rect2(position + Vector2.ONE * wall, Vector2(size_cells) * NavGrid.CELL - Vector2.ONE * wall * 2.0)
 
 
 func centre() -> Vector2:
@@ -202,7 +228,12 @@ func centre() -> Vector2:
 
 ## Index of the block covering `point`, or -1.
 func block_at(point: Vector2) -> int:
-	return _blocks.find(NavGrid.cell_of(point))
+	var cell := NavGrid.cell_of(point)
+	var span := Vector2i.ONE * _span()
+	for i in _blocks.size():
+		if Rect2i(_blocks[i], span).has_point(cell):
+			return i
+	return -1
 
 
 ## Server only.
@@ -270,7 +301,8 @@ func work_block(index: int, amount: int) -> bool:
 		var up := standing.duplicate()
 		up[index] = 1
 		standing = up
-		_evict(_blocks[index])
+		for cell in block_cells(index):
+			_evict(cell)
 		if not is_complete and not up.has(0):
 			is_complete = true
 			completed.emit()
@@ -294,27 +326,31 @@ func _evict(cell: Vector2i) -> void:
 func _build_block_list() -> void:
 	_blocks.clear()
 	var o := origin_cell()
-	var w := size_cells.x
-	var h := size_cells.y
+	# Counted in blocks, then turned into cells.
+	var w := size_cells.x / WALL_BLOCK
+	var h := size_cells.y / WALL_BLOCK
+	var ring: Array[Vector2i] = []
 	for x in w:                       # top, left to right
-		_blocks.append(o + Vector2i(x, 0))
+		ring.append(Vector2i(x, 0))
 	for y in range(1, h):             # right, top to bottom
-		_blocks.append(o + Vector2i(w - 1, y))
+		ring.append(Vector2i(w - 1, y))
 	for x in range(w - 2, -1, -1):    # bottom, right to left
-		_blocks.append(o + Vector2i(x, h - 1))
+		ring.append(Vector2i(x, h - 1))
 	for y in range(h - 2, 0, -1):     # left, bottom to top
-		_blocks.append(o + Vector2i(0, y))
-	var door_cell: Vector2i
+		ring.append(Vector2i(0, y))
+	var door: Vector2i
 	match door_side:
 		Side.LEFT:
-			door_cell = o + Vector2i(0, h / 2)
+			door = Vector2i(0, h / 2)
 		Side.TOP:
-			door_cell = o + Vector2i(w / 2, 0)
+			door = Vector2i(w / 2, 0)
 		Side.RIGHT:
-			door_cell = o + Vector2i(w - 1, h / 2)
+			door = Vector2i(w - 1, h / 2)
 		_:
-			door_cell = o + Vector2i(w / 2, h - 1)
-	_door_index = _blocks.find(door_cell)
+			door = Vector2i(w / 2, h - 1)
+	_door_index = ring.find(door)
+	for block in ring:
+		_blocks.append(o + block * WALL_BLOCK)
 
 
 ## Tell the nav grid which blocks are solid. Only touches blocks whose state
@@ -331,7 +367,8 @@ func _sync_nav(old: PackedByteArray) -> void:
 		var kind := NavGrid.Block.OPEN
 		if up:
 			kind = NavGrid.Block.DOOR if is_door(i) else NavGrid.Block.WALL
-		nav.set_block(_blocks[i], kind, owner_peer)
+		for cell in block_cells(i):
+			nav.set_block(cell, kind, owner_peer)
 
 
 func _nav() -> NavGrid:
@@ -341,17 +378,18 @@ func _nav() -> NavGrid:
 
 
 func _draw() -> void:
-	var cell := NavGrid.CELL
+	var cell := NavGrid.CELL * WALL_BLOCK  # One wall block.
 	var team_colour := Unit.TEAM_COLOURS[team % Unit.TEAM_COLOURS.size()]
-	var inner := Rect2(Vector2.ONE * cell, Vector2(size_cells - Vector2i(2, 2)) * cell)
+	var blocks_size := size_cells / WALL_BLOCK
+	var inner := Rect2(Vector2.ONE * cell, Vector2(blocks_size - Vector2i(2, 2)) * cell)
 	var floor_tint := Color(1, 1, 1, 0.45 if is_complete else 0.15)
-	for x in range(1, size_cells.x - 1):
-		for y in range(1, size_cells.y - 1):
+	for x in range(1, blocks_size.x - 1):
+		for y in range(1, blocks_size.y - 1):
 			Sprites.draw_in_rect(self, "tiles/wood_floor", Rect2(Vector2(x, y) * cell, Vector2(cell, cell)),
 					Color.WHITE, floor_tint)
 	var o := origin_cell()
 	for i in _blocks.size():
-		var rect := Rect2(Vector2(_blocks[i] - o) * cell, Vector2(cell, cell))
+		var rect := Rect2(Vector2(_blocks[i] - o) * NavGrid.CELL, Vector2(cell, cell))
 		var hp := block_hp[i] if i < block_hp.size() else 0
 		var max_hp := max_hp_of(i)
 		var door := i == _door_index
@@ -377,7 +415,7 @@ func _draw() -> void:
 			draw_rect(Rect2(rect.position + Vector2(2, -5), Vector2((cell - 4) * ratio, 3)),
 					Color("e0604f") if ratio < 0.35 else Color("e0c84f"))
 	_draw_label(inner)
-	var whole := Rect2(Vector2.ZERO, Vector2(size_cells) * cell)
+	var whole := Rect2(Vector2.ZERO, Vector2(size_cells) * NavGrid.CELL)
 	if selected:
 		draw_rect(whole.grow(3.0), Color.WHITE, false, 2.0)
 		_draw_rally()

@@ -42,6 +42,8 @@ static func choose_target(unit: Unit, radius: float, current: Unit = null) -> Un
 	for other: Unit in candidates:
 		if other == unit or not unit.is_enemy_of(other) or other.is_queued_for_deletion():
 			continue
+		if other is Animal and not (other as Animal).is_hostile():
+			continue  # Game is hunted on orders; only dangerous animals are fought on sight.
 		if other != current and unit.position.distance_to(other.position) > radius:
 			continue
 		var score := target_score(unit, other)

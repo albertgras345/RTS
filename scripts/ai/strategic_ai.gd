@@ -21,7 +21,7 @@ const THINK_INTERVAL := 1.0
 const DEFEND_RADIUS := 320.0
 const ATTACK_AFTER := 120.0
 ## Where the army waits, in cells from the base centre.
-const RALLY_CELL := Vector2i(0, -3)
+const RALLY_CELL := Vector2i(0, -6)
 const RALLY_TOLERANCE := 120.0
 ## Camps in the order they are built (BuildingTypes ids): lumber camp, food
 ## gatherer, quarry, mine. Then the storage.
@@ -29,7 +29,7 @@ const CAMP_ORDER: Array[int] = [0, 3, 1, 2]
 const STORAGE_TYPE := 4
 const BUILDERS := 3
 ## How far (cells) from the wanted spot to look for room for a building.
-const SEARCH_CELLS := 10
+const SEARCH_CELLS := 20
 
 ## Owner id of this AI's units (negative, so it never clashes with a peer id).
 var peer_id: int = -1
@@ -68,13 +68,13 @@ func _think() -> void:
 	var army: Array[Unit] = []
 	var enemies: Array[Unit] = []
 	for unit: Unit in get_tree().get_nodes_in_group("units"):
-		if unit.is_queued_for_deletion():
-			continue
+		if unit.is_queued_for_deletion() or unit is Animal:
+			continue  # Wild animals aren't the enemy player (troops still fight back).
 		if unit.owner_peer != peer_id:
 			enemies.append(unit)
 		elif unit is Worker:
 			workers.append(unit)
-		elif unit.can_equip():  # Troops; carts run on their own.
+		elif unit.can_equip() and not unit is King:  # Troops; carts run on their own, the king stays home.
 			army.append(unit)
 
 	_manage_economy(workers)

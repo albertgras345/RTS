@@ -1,0 +1,53 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://scripts/units/king.gd" id="1_king"]
+
+[sub_resource type="SceneReplicationConfig" id="SceneReplicationConfig_king"]
+properties/0/path = NodePath(".:position")
+properties/0/spawn = true
+properties/0/replication_mode = 1
+properties/1/path = NodePath(".:owner_peer")
+properties/1/spawn = true
+properties/1/replication_mode = 2
+properties/2/path = NodePath(".:team")
+properties/2/spawn = true
+properties/2/replication_mode = 2
+properties/3/path = NodePath(".:hp")
+properties/3/spawn = true
+properties/3/replication_mode = 2
+properties/4/path = NodePath(".:weapon")
+properties/4/spawn = true
+properties/4/replication_mode = 2
+properties/5/path = NodePath(".:armor")
+properties/5/spawn = true
+properties/5/replication_mode = 2
+properties/6/path = NodePath(".:shield")
+properties/6/spawn = true
+properties/6/replication_mode = 2
+properties/7/path = NodePath(".:mounted")
+properties/7/spawn = true
+properties/7/replication_mode = 2
+properties/8/path = NodePath(".:facing")
+properties/8/spawn = true
+properties/8/replication_mode = 2
+properties/9/path = NodePath(".:crown")
+properties/9/spawn = true
+properties/9/replication_mode = 2
+properties/10/path = NodePath(".:crown_metal")
+properties/10/spawn = true
+properties/10/replication_mode = 2
+properties/11/path = NodePath(".:cape")
+properties/11/spawn = true
+properties/11/replication_mode = 2
+properties/12/path = NodePath(".:king_name")
+properties/12/spawn = true
+properties/12/replication_mode = 2
+
+[node name="King" type="Node2D"]
+script = ExtResource("1_king")
+weapon = 4
+armor = 2
+shield = 1
+
+[node name="Sync" type="MultiplayerSynchronizer" parent="."]
+replication_config = SubResource("SceneReplicationConfig_king")

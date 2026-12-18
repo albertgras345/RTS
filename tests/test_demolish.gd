@@ -47,7 +47,7 @@ func _process(delta: float) -> bool:
 				if unit is Worker:
 					_worker = unit
 					break
-			_camp = _place(CAMP_ID, Vector2i(30, 20), PackedStringArray([_worker.name]))
+			_camp = _place(CAMP_ID, Vector2i(60, 40), PackedStringArray([_worker.name]))
 			_camp.work_block(0, 1000)  # Half built: one block up.
 			_check(not _nav().is_walkable(_camp.blocks()[0], 1), "a standing block blocks its cell")
 			_next()
@@ -59,8 +59,8 @@ func _process(delta: float) -> bool:
 		2:  # The next frame: it is gone.
 			_check(not is_instance_valid(_camp), "cancelled camp should be gone")
 			_check(_nav().is_walkable(_cell, 1), "its cells should be free again")
-			_storage_a = _place(STORAGE_ID, Vector2i(36, 22), PackedStringArray()) as Storage
-			_storage_b = _place(STORAGE_ID, Vector2i(50, 22), PackedStringArray()) as Storage
+			_storage_a = _place(STORAGE_ID, Vector2i(72, 44), PackedStringArray()) as Storage
+			_storage_b = _place(STORAGE_ID, Vector2i(100, 44), PackedStringArray()) as Storage
 			for s: Building in [_storage_a, _storage_b]:
 				while s.needs_work():
 					s.work_block(s.next_block_to_work(s.centre()), 1000)

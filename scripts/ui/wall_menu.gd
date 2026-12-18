@@ -1,8 +1,8 @@
 class_name WallMenu
 extends CanvasLayer
 ## Small panel at the bottom of the screen while one of our stone walls is
-## selected: its state and a "Door" button that adds a keep door where the
-## wall was clicked.
+## selected: the selected block's state and a "Door" button that turns that
+## block into a keep door.
 
 signal door_requested
 
@@ -33,7 +33,7 @@ func _ready() -> void:
 	_door.icon = Sprites.texture("icons/door")
 	_door.add_theme_constant_override("icon_max_width", 20)
 	_door.focus_mode = Control.FOCUS_NONE
-	_door.tooltip_text = "Turn this stretch of the keep wall into a door your units can use."
+	_door.tooltip_text = "Turn this block of the keep wall into a door your units can use."
 	_door.pressed.connect(func() -> void: door_requested.emit())
 	box.add_child(_door)
 	_panel.hide()
@@ -49,20 +49,26 @@ func _process(_delta: float) -> void:
 		_panel.hide()
 		return
 	_panel.show()
+	var block := wall.selected_block if wall.selected_block != -1 else wall.block_index_at(picked[1])
 	var in_keep := keeps != null and keeps.is_keep_wall(wall)
-	var lines: PackedStringArray = ["Stone wall (%d long)" % wall.length()]
+	var door := wall.is_door_block(block)
+	var max_hp := StoneWall.KEEP_DOOR_HP if door else StoneWall.STONE_HP
+	var lines: PackedStringArray = [
+		"%s (block %d of %d)" % ["Keep door" if door else "Stone wall", block + 1, wall.block_count()],
+		"HP %d / %d" % [wall.hp_of_block(block), max_hp],
+	]
 	if not wall.is_complete:
 		lines.append("Under construction")
 	elif in_keep:
 		lines.append("Part of a keep")
 	else:
 		lines.append("Close a ring of walls to make a keep")
+	lines.append("Hold Delete to demolish this block" if wall.is_complete else "C cancels this block")
 	_info.text = "\n".join(lines)
-	var free_spot := wall.door_start_at(picked[1]) != -1
-	_door.disabled = not (wall.is_complete and in_keep and free_spot)
+	_door.disabled = not (wall.is_complete and in_keep and not door)
 	if not wall.is_complete or not in_keep:
 		_door.text = "Door (keep walls only)"
-	elif not free_spot:
-		_door.text = "Door (already a door here)"
+	elif door:
+		_door.text = "Door (already a door)"
 	else:
 		_door.text = "Door"

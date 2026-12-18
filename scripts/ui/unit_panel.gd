@@ -165,6 +165,8 @@ static func unit_name(unit: Unit) -> String:
 		return "Cart"
 	if unit is Horse:
 		return "Horse"
+	if unit is King:
+		return (unit as King).title()
 	var troop := TROOP_NAMES[unit.weapon] if unit.weapon < TROOP_NAMES.size() else "Troop"
 	return "Mounted " + troop.to_lower() if unit.mounted else troop
 

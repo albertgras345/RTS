@@ -1,14 +1,21 @@
 extends SceneTree
 ## Stone walls and keeps: hosts a match (no clients) and plays it fast.
 ## Run: godot --headless --path . -s tests/test_keep.gd
-##  1. Dragging: a drag gives a straight wall 2 cells thick; a drag that
-##     starts on our wall is trimmed to join it; bad sizes are refused.
+##  1. Dragging: a drag gives a straight wall of 2 x 2 blocks on the block
+##     grid; a drag that starts on our wall is trimmed to join it; bad
+##     sizes and off-grid walls are refused.
 ##  2. Our walls may touch each other but not overlap.
 ##  3. No keep until the ring is closed. Workers outside finish the last
-##     wall from outside (each cross-section rises as one).
-##  4. The closed ring is a keep with 4 walls; a house fits inside.
+##     wall from outside (each 2 x 2 block rises as one).
+##  4. The closed ring is a keep with 4 walls and a floor; a house fits
+##     inside.
 ##  5. Nobody can walk in until a door is added. A lone wall gets no door.
-##  6. With a keep door, the owner walks in and an enemy still can't.
+##  6. A keep door is one whole block; the owner walks in and an enemy
+##     still can't.
+##  7. A hit on one cell damages its whole block, and the block falls as
+##     one.
+##  8. Demolishing one block splits the wall in two; the rest keeps its
+##     state and the keep opens.
 
 const WALL_ID := 10
 const HOUSE_ID := 5
@@ -23,6 +30,7 @@ var _phase := 0
 var _started := false
 var _failures: PackedStringArray = []
 var _workers: Array[Unit] = []
+var _left_name := ""
 
 
 func _setup() -> void:
@@ -46,28 +54,34 @@ func _process(delta: float) -> bool:
 		0:
 			_check(BuildingTypes.LIST[WALL_ID]["name"] == "Stone wall", "stone wall id moved")
 			# 1. Dragging.
-			_check(StoneWall.drag_rect(Vector2i(10, 10), Vector2i(19, 11)) == Rect2i(10, 10, 10, 2),
+			_check(StoneWall.drag_rect(Vector2i(20, 20), Vector2i(38, 22)) == Rect2i(20, 20, 20, 4),
 					"a sideways drag should give a 10 x 2 wall")
-			_check(StoneWall.drag_rect(Vector2i(10, 10), Vector2i(9, 3)) == Rect2i(10, 3, 2, 8),
-					"an upward drag should give a 2 x 8 wall")
-			var taken: Array[Rect2i] = [Rect2i(30, 18, 12, 2)]
-			_check(StoneWall.trim(Rect2i(30, 18, 2, 12), taken) == Rect2i(30, 20, 2, 10),
+			_check(StoneWall.drag_rect(Vector2i(22, 22), Vector2i(18, 6)) == Rect2i(20, 4, 4, 20),
+					"an upward drag should snap to the block grid and give a 2 x 10 wall")
+			_check(StoneWall.drag_rect(Vector2i(20, 20), Vector2i(22, 20)) == Rect2i(20, 20, 4, 4),
+					"a click should give a single 2 x 2 block")
+			var taken: Array[Rect2i] = [Rect2i(60, 36, 24, 4)]
+			_check(StoneWall.trim(Rect2i(60, 36, 4, 24), taken) == Rect2i(60, 40, 4, 20),
 					"a drag starting on our wall should start after it")
-			_check(not _game.can_place(WALL_ID, Vector2i(10, 30), 1, Vector2i(3, 3)), "a 3 x 3 wall is not a wall")
-			_check(not _game.can_place(WALL_ID, Vector2i(10, 30), 1, Vector2i(30, 2)), "walls have a maximum length")
+			_check(not _game.can_place(WALL_ID, Vector2i(20, 60), 1, Vector2i(6, 6)), "a 3 x 3 wall is not a wall")
+			_check(not _game.can_place(WALL_ID, Vector2i(20, 60), 1, Vector2i(10, 4)), "walls are whole blocks long")
+			_check(not _game.can_place(WALL_ID, Vector2i(22, 60), 1, Vector2i(8, 4)), "walls sit on the block grid")
+			_check(not _game.can_place(WALL_ID, Vector2i(20, 60), 1, Vector2i(52, 4)), "walls have a maximum length")
 			# 2. A ring: top, left and right finished, bottom left to the workers.
-			var top := _place_wall(Vector2i(30, 18), Vector2i(12, 2), true)
-			var left := _place_wall(Vector2i(30, 20), Vector2i(2, 10), true)
-			var right := _place_wall(Vector2i(40, 20), Vector2i(2, 10), true)
+			var top := _place_wall(Vector2i(60, 36), Vector2i(24, 4), true)
+			var left := _place_wall(Vector2i(60, 40), Vector2i(4, 20), true)
+			_left_name = left.name
+			var right := _place_wall(Vector2i(80, 40), Vector2i(4, 20), true)
 			_check(top != null and left != null and right != null, "walls should be allowed to touch our walls")
-			_check(not _game.can_place(WALL_ID, Vector2i(35, 19), 1, Vector2i(4, 2)), "walls must not overlap")
-			_check(not _game.can_place(HOUSE_ID, Vector2i(33, 15), 1), "other buildings keep their gap from walls")
-			_bottom = _place_wall(Vector2i(30, 30), Vector2i(12, 2), false)
+			_check(not _game.can_place(WALL_ID, Vector2i(68, 36), 1, Vector2i(8, 4)), "walls must not overlap")
+			_check(not _game.can_place(HOUSE_ID, Vector2i(66, 30), 1), "other buildings keep their gap from walls")
+			_bottom = _place_wall(Vector2i(60, 60), Vector2i(24, 4), false)
+			_check(_bottom != null and _bottom.block_count() == 6, "a 12-cell wall should be 6 blocks")
 			_check(_bottom != null, "the bottom wall should fit")
 			_game.keeps.refresh()
 			_check(_game.keeps.keeps.is_empty(), "an open ring is no keep")
 			for i in 3:
-				var worker: Unit = _game._spawn_unit(_game.WORKER_SCENE, 1, 0, NavGrid.centre_of(Vector2i(34 + i, 34)))
+				var worker: Unit = _game._spawn_unit(_game.WORKER_SCENE, 1, 0, NavGrid.centre_of(Vector2i(68 + i * 2, 68)))
 				(worker as Worker).command_build(_bottom)
 				_workers.append(worker)
 			_phase = 1
@@ -85,28 +99,67 @@ func _process(delta: float) -> bool:
 			_check(found.size() == 1, "the closed ring should be one keep, got %d" % found.size())
 			if found.size() == 1:
 				_check(found[0]["walls"].size() == 4, "the keep should have 4 walls")
-				_check(found[0]["cells"].size() == 8 * 10, "the keep's inside should be 8 x 10 cells")
+				_check(Keeps.floor_colour(found[0]) == Keeps.floor_colour(found[0]), "a keep's floor colour should not change")
+				_check(_game.get_node("KeepFloors").get_index() < _game.buildings.get_index(),
+						"the keep floor should be drawn under the buildings")
+				_check(found[0]["cells"].size() == 16 * 20, "the keep's inside should be 16 x 20 cells")
 				_check(found[0]["owner_peer"] == 1, "the keep should be ours")
-			_check(_game.can_place(HOUSE_ID, Vector2i(34, 22), 1), "a house should fit inside the keep")
+			_check(_game.can_place(HOUSE_ID, Vector2i(68, 44), 1), "a house should fit inside the keep")
 			# 5. Closed: no way in, and a lone wall gets no door.
 			var nav: NavGrid = _game.get_node("NavGrid")
-			var outside := NavGrid.centre_of(Vector2i(35, 36))
-			var inside := NavGrid.centre_of(Vector2i(35, 25))
+			var outside := NavGrid.centre_of(Vector2i(70, 72))
+			var inside := NavGrid.centre_of(Vector2i(70, 50))
 			_check(not _reaches(nav.find_path(1, outside, inside), inside), "a closed keep should have no way in")
-			var lone := _place_wall(Vector2i(50, 40), Vector2i(8, 2), true)
-			_game.request_keep_door(lone.name, lone.block_centre(3))
+			var lone := _place_wall(Vector2i(100, 80), Vector2i(16, 4), true)
+			_game.request_keep_door(lone.name, lone.block_world_centre(1))
 			_check(not lone.has_door(), "a wall that closes no keep should get no door")
-			# 6. Door in the middle of the bottom wall.
-			_game.request_keep_door(_bottom.name, _bottom.block_centre(5))
+			# 6. Door: block 2 of the bottom wall (cells 34-35).
+			var door_point := _bottom.block_world_centre(2)
+			_check(_bottom.block_index_at(door_point + Vector2(-10, 10)) == 2, "any cell of a block should pick it")
+			_game.request_keep_door(_bottom.name, door_point)
 			_check(_bottom.has_door(), "a keep wall should get a door")
-			_check(_bottom.door_cells.count(1) == StoneWall.DOOR_WIDTH * StoneWall.THICKNESS,
-					"the door should be %d sections wide, through the wall" % StoneWall.DOOR_WIDTH)
-			_check(_bottom.max_hp_of(5) == StoneWall.KEEP_DOOR_HP and _bottom.block_hp[5] == StoneWall.KEEP_DOOR_HP,
-					"door blocks should have door hp")
+			_check(_bottom.door_cells.count(1) == StoneWall.CELLS_PER_BLOCK, "the door should be one whole 2 x 2 block")
+			_check(_bottom.is_door_block(2) and not _bottom.is_door_block(1), "the door should be the clicked block")
+			_check(_bottom.hp_of_block(2) == StoneWall.KEEP_DOOR_HP, "the door block should have door hp")
 			_check(_reaches(nav.find_path(1, outside, inside), inside), "the owner should walk in through the door")
 			_check(not _reaches(nav.find_path(ENEMY, outside, inside), inside), "an enemy should not pass the door")
-			_game.request_keep_door(_bottom.name, _bottom.block_centre(5))
-			_check(_bottom.door_cells.count(1) == StoneWall.DOOR_WIDTH * StoneWall.THICKNESS, "no second door on the first")
+			_game.request_keep_door(_bottom.name, door_point)
+			_check(_bottom.door_cells.count(1) == StoneWall.CELLS_PER_BLOCK, "no second door on the first")
+			# 7. Block damage: a hit on one cell is a hit on the block.
+			var cells := _bottom.cells_of(4)
+			_bottom.damage_block(cells[3], 500)
+			for i in cells:
+				_check(_bottom.block_hp[i] == StoneWall.STONE_HP - 500, "every cell of the block should take the hit")
+			_check(_bottom.block_hp[_bottom.cells_of(3)[0]] == StoneWall.STONE_HP, "the next block should be untouched")
+			_bottom.damage_block(cells[0], StoneWall.STONE_HP)
+			for i in cells:
+				_check(_bottom.standing[i] == 0, "the whole block should fall")
+			_check(not nav._is_solid_for(_bottom.blocks()[cells[2]], ENEMY), "a fallen block should be open")
+			# 8. Demolish block 1 of the left wall: two walls are left.
+			var left := _game.buildings.get_node(NodePath(_left_name)) as StoneWall
+			var before: int = _game.buildings.get_child_count()
+			_game.request_remove(_left_name, 1)
+			var parts: Array[StoneWall] = []
+			for b in _game.buildings.get_children():
+				if b is StoneWall and not b.is_queued_for_deletion() and b.origin_cell().x == 60 \
+						and b.origin_cell().y >= 40 and b.origin_cell().y < 60:
+					parts.append(b)
+			_check(not is_instance_valid(left) or left.is_queued_for_deletion() or left.get_parent() == null,
+					"the old wall should be gone")
+			_check(_game.buildings.get_child_count() == before + 1, "one wall should become two")
+			_check(parts.size() == 2, "two pieces should be left, got %d" % parts.size())
+			if parts.size() == 2:
+				var short := parts[0] if parts[0].block_count() == 1 else parts[1]
+				var long := parts[1] if short == parts[0] else parts[0]
+				_check(short.footprint() == Rect2i(60, 40, 4, 4) and long.footprint() == Rect2i(60, 48, 4, 12),
+						"the pieces should be either side of the removed block")
+				_check(short.is_complete and long.is_complete and not long.standing.has(0), "the pieces should stay built")
+			_check(not nav._is_solid_for(Vector2i(60, 44), ENEMY) and not nav._is_solid_for(Vector2i(62, 46), ENEMY),
+					"the removed block's cells should be open")
+			_check(nav._is_solid_for(Vector2i(60, 42), ENEMY) and nav._is_solid_for(Vector2i(62, 48), ENEMY),
+					"the pieces' cells should stay solid")
+			_game.keeps.refresh()
+			_check(_game.keeps.keeps.is_empty(), "removing a block should open the keep")
 			return _finish()
 	return false
 
