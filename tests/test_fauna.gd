@@ -8,7 +8,7 @@ extends SceneTree
 ##  3. A deer runs from a troop that comes close.
 ##  4. A boar charges whoever hits it.
 ##  5. Wolves attack a troop in their territory, the whole pack.
-##  6. A dead deer leaves a carcass (food) that rots; a dead wolf leaves none.
+##  6. A dead deer leaves a carcass (food); a dead wolf leaves none.
 
 const PORT := 17796
 ## Frames each behaviour gets (60 per second).
@@ -184,8 +184,6 @@ func _check_carcass() -> void:
 	_check(carcass.type == ResourceNode.Type.FOOD and carcass.amount == Animal.FOOD[Animal.Species.DEER],
 			"the carcass holds the deer's food")
 	_check(carcass.position.distance_to(_deer_spot) < 1.0, "the carcass lies where the deer fell")
-	carcass._process(Carcass.ROT_INTERVAL + 0.01)
-	_check(carcass.amount == Animal.FOOD[Animal.Species.DEER] - Carcass.ROT_AMOUNT, "the carcass rots")
 
 
 func _spawn_troop(pos: Vector2) -> Unit:

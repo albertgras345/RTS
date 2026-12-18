@@ -7,7 +7,7 @@ extends Unit
 ##   boar: grazes alone or in pairs and charges whoever hurts it.
 ##   wolf: hunts in packs and attacks people who enter its territory; the
 ##         pack fights together and a badly hurt wolf runs off.
-## Deer and boar leave a carcass (food that rots away, see Carcass) when
+## Deer and boar leave a carcass (food, see Carcass) when
 ## killed. Players hunt by attacking them like any enemy unit; troops only
 ## pick a fight with them on their own when they are hostile (is_hostile).
 ## Sprites: assets/sprites/units/<species>.png (cut from source/fauna.png).
