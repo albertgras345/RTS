@@ -177,7 +177,8 @@ func _place(type_id: int) -> Building:
 				if maxi(absi(dx), absi(dy)) != ring:
 					continue  # Only this ring: closest spots first.
 				var origin := centre + Vector2i(dx, dy) - half
-				if game.can_place(type_id, origin):
+				# A free cell around it, so packed buildings never block each other's doors.
+				if game.can_place(type_id, origin, peer_id, Vector2i.ZERO, 1):
 					return game.place_building(peer_id, type_id, origin)
 	return null
 

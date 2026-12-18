@@ -11,9 +11,9 @@ extends Building
 ## and fall together when broken. Selecting a wall selects the block that
 ## was clicked (selected_block); the wall menu and Delete act on that block.
 ##
-## Walls of the same player may touch each other. When they close a ring,
-## the area inside becomes a keep (see Keeps): clicking a block of a keep
-## wall offers a "Door" button that turns that block into a keep door.
+## Walls may touch each other and other buildings. When they close a ring,
+## the area inside becomes a keep (see Keeps). Clicking a block of any
+## wall, keep or not, offers a "Door" button that turns it into a door.
 ##
 ## The base class still keeps hp and "standing" per cell: blocks() lists
 ## the cells block by block, so cells 4k..4k+3 are block k.
@@ -168,8 +168,7 @@ func hp_of_block(block: int) -> int:
 	return block_hp[i] if i < block_hp.size() else 0
 
 
-## Whether the block under `point` could become a keep door: not one yet.
-## The keep check is the server's (see Game.request_keep_door).
+## Whether the block under `point` could become a door: not one yet.
 func can_add_door_at(point: Vector2) -> bool:
 	return not is_door_block(block_index_at(point))
 

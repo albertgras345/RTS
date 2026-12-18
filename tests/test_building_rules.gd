@@ -2,6 +2,7 @@ extends SceneTree
 ## Building rules test: hosts a match (no clients) and plays it fast.
 ## Run: godot --headless --path . -s tests/test_building_rules.gd
 ##  1. Door rotation: door_side LEFT puts the door in the left wall.
+##     Buildings may touch each other but not overlap.
 ##  2. Placement: an enemy unit in the way blocks it; our own unit in the
 ##     way is fine and walks out of the footprint.
 ##  3. A house raises the worker cap by 2 (not the troop cap); half its blocks down stops it
@@ -54,6 +55,8 @@ func _process(delta: float) -> bool:
 			# 1. Rotation.
 			var left := _game.place_building(1, HOUSE_ID, Vector2i(80, 60), Building.Side.LEFT) as Building
 			_check(left != null and left.blocks()[left.door_index()] == Vector2i(80, 64), "door should be in the left wall")
+			_check(_game.can_place(HOUSE_ID, Vector2i(88, 60), 1), "a building may touch another building")
+			_check(not _game.can_place(HOUSE_ID, Vector2i(87, 60), 1), "buildings must not overlap")
 			_game.request_remove(left.name)
 			# 2. Placement: an enemy in the way blocks, our own unit doesn't.
 			_enemy = _game._spawn_unit(_game.UNIT_SCENE, ENEMY, 3, NavGrid.centre_of(Vector2i(62, 42)))
