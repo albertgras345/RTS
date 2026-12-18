@@ -10,7 +10,7 @@ extends SceneTree
 ##  5. Nobody can walk in until a door is added. A lone wall gets no door.
 ##  6. With a keep door, the owner walks in and an enemy still can't.
 
-const WALL_ID := 8
+const WALL_ID := 10
 const HOUSE_ID := 5
 const TIME_SCALE := 4.0
 const TIMEOUT := 120.0

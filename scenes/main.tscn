@@ -38,7 +38,7 @@ spawn_path = NodePath("../Piles")
 [node name="Buildings" type="Node2D" parent="Game"]
 
 [node name="BuildingSpawner" type="MultiplayerSpawner" parent="Game"]
-_spawnable_scenes = PackedStringArray("res://scenes/buildings/camp.tscn", "res://scenes/buildings/storage.tscn", "res://scenes/buildings/house.tscn", "res://scenes/buildings/barracks.tscn", "res://scenes/buildings/stable.tscn", "res://scenes/buildings/stone_wall.tscn")
+_spawnable_scenes = PackedStringArray("res://scenes/buildings/camp.tscn", "res://scenes/buildings/storage.tscn", "res://scenes/buildings/house.tscn", "res://scenes/buildings/barracks.tscn", "res://scenes/buildings/stable.tscn", "res://scenes/buildings/church.tscn", "res://scenes/buildings/forge.tscn", "res://scenes/buildings/stone_wall.tscn")
 spawn_path = NodePath("../Buildings")
 
 [node name="Units" type="Node2D" parent="Game"]
