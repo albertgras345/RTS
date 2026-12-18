@@ -117,6 +117,11 @@ func _exit_tree() -> void:
 	if nav:
 		for cell in _blocks:
 			nav.set_block(cell, NavGrid.Block.OPEN, owner_peer)
+		# A stone wall split in two (one block demolished) is replaced by
+		# new walls on the same cells, which may have entered first.
+		for other: Building in get_tree().get_nodes_in_group("buildings"):
+			if other != self and other.footprint().intersects(footprint()):
+				other._sync_nav(PackedByteArray())
 
 
 ## Cell of this building's top-left corner.

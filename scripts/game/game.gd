@@ -118,6 +118,9 @@ func _ready() -> void:
 	keeps.name = "Keeps"
 	keeps.buildings = buildings
 	add_child(keeps)
+	var floors := keeps.floor_layer()
+	add_child(floors)
+	move_child(floors, get_node("Ground").get_index() + 1)  # Above the grass, below everything else.
 
 
 ## Checked every frame so the build menu also closes when the selected
@@ -402,7 +405,7 @@ func _ghost_rect() -> Rect2i:
 		return Rect2i(_ghost_origin(), BuildingTypes.size_of(_placing))
 	var mouse := NavGrid.cell_of(get_global_mouse_position())
 	if _wall_from == NO_CELL:
-		return StoneWall.drag_rect(mouse, mouse + Vector2i(StoneWall.DEFAULT_LENGTH - 1, 0))
+		return StoneWall.drag_rect(mouse, mouse + Vector2i((StoneWall.DEFAULT_BLOCKS - 1) * StoneWall.BLOCK, 0))
 	return StoneWall.trim(StoneWall.drag_rect(_wall_from, mouse), _own_wall_rects(multiplayer.get_unique_id()))
 
 
@@ -436,7 +439,7 @@ func can_place(type_id: int, origin: Vector2i, peer_id := 0, size := Vector2i.ZE
 	var wall := BuildingTypes.is_wall(type_id)
 	if wall and size == Vector2i.ZERO:
 		size = BuildingTypes.size_of(type_id)
-	if wall and not StoneWall.is_valid_size(size):
+	if wall and not StoneWall.is_valid_rect(Rect2i(origin, size)):
 		return false
 	var rect := Rect2i(origin, size if wall else BuildingTypes.size_of(type_id))
 	if not Rect2i(Vector2i.ZERO, NavGrid.SIZE).encloses(rect):
@@ -479,6 +482,8 @@ func _select(from: Vector2, to: Vector2, add: bool) -> void:
 	if building and building.owner_peer != multiplayer.get_unique_id():
 		building = null
 	_selected_point = to
+	if building is StoneWall:  # Walls are selected block by block.
+		(building as StoneWall).selected_block = (building as StoneWall).block_index_at(to)
 	_set_selected_building(building)
 
 
@@ -513,6 +518,25 @@ func request_keep_door(wall_name: String, point: Vector2) -> void:
 		wall.add_door_at(point)
 
 
+## Server only: removes block `block` of `wall`. What is left on either
+## side becomes a wall of its own, with the same state block by block.
+func _remove_wall_block(wall: StoneWall, block: int) -> void:
+	var pieces := wall.pieces_without(clampi(block, 0, wall.block_count() - 1))
+	var peer := wall.owner_peer
+	var team := wall.team
+	buildings.remove_child(wall)  # Frees its cells now, before the pieces claim them.
+	wall.queue_free()
+	for piece in pieces:
+		var rect: Rect2i = piece["rect"]
+		var part := BuildingTypes.instantiate(BuildingTypes.wall_id(), rect.position, peer, team, rect.size) as StoneWall
+		part.block_hp = piece["block_hp"]
+		part.standing = piece["standing"]
+		part.door_cells = piece["door_cells"]
+		part.is_complete = piece["is_complete"]
+		part.destroyed.connect(_release_building.bind(part))
+		buildings.add_child(part, true)
+
+
 func _set_selected_building(building: Building) -> void:
 	if is_instance_valid(_selected_building):
 		_selected_building.selected = false
@@ -527,7 +551,8 @@ func _set_selected_building(building: Building) -> void:
 # --- Cancelling and demolishing (local input, then a request) ---
 
 ## C cancels the selected building while it is unfinished, even half built.
-## Delete held for DEMOLISH_HOLD seconds demolishes it once finished.
+## Delete held for DEMOLISH_HOLD seconds demolishes it once finished. Both
+## take only the selected block of a stone wall.
 func _demolish_tick(delta: float) -> void:
 	if not is_instance_valid(_selected_building) or _selected_building.is_queued_for_deletion():
 		_selected_building = null
@@ -540,24 +565,30 @@ func _demolish_tick(delta: float) -> void:
 	_delete_held += delta
 	_selected_building.demolish_progress = clampf(_delete_held / DEMOLISH_HOLD, 0.0, 1.0)
 	if _delete_held >= DEMOLISH_HOLD:
-		request_remove.rpc_id(1, _selected_building.name)
+		_request_remove_selected()
 		_set_selected_building(null)
 
 
 func _cancel_selected_building() -> bool:
 	if not is_instance_valid(_selected_building) or _selected_building.is_complete:
 		return false
-	request_remove.rpc_id(1, _selected_building.name)
+	_request_remove_selected()
 	_set_selected_building(null)
 	return true
+
+
+## A stone wall loses only its selected block; any other building goes.
+func _request_remove_selected() -> void:
+	var wall := _selected_building as StoneWall
+	request_remove.rpc_id(1, _selected_building.name, wall.selected_block if wall else -1)
 
 
 ## Runs on the server. Removes one of the sender's buildings: an unfinished
 ## one at any stage (cancel), or a finished one (demolish). Goods held in
 ## it drop to the ground; units it made stay. Its blocks free their cells
-## on exit.
+## on exit. For a stone wall, `wall_block` removes only that block.
 @rpc("any_peer", "call_local", "reliable")
-func request_remove(building_name: String) -> void:
+func request_remove(building_name: String, wall_block := -1) -> void:
 	if not multiplayer.is_server():
 		return
 	var sender := multiplayer.get_remote_sender_id()
@@ -565,6 +596,9 @@ func request_remove(building_name: String) -> void:
 		sender = 1
 	var building := buildings.get_node_or_null(NodePath(building_name)) as Building
 	if building == null or building.owner_peer != sender or building.is_queued_for_deletion():
+		return
+	if building is StoneWall and wall_block != -1:
+		_remove_wall_block(building as StoneWall, wall_block)
 		return
 	_release_building(building)
 	building.queue_free()
