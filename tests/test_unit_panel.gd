@@ -7,9 +7,8 @@ extends SceneTree
 ## and HP, a troop also shows its equipment; a group shows a count and one
 ## portrait per kind with how many are selected, and clicking a kind's
 ## portrait keeps only that kind (Shift + click drops it); a double click
-## picks the units of the same kind and owner inside the view; the stats popup lists the troop's fighting stats; the
-## build menu sits inside the panel and is shown only while the game says a
-## worker is selected; enemy units are never shown.
+## picks the units of the same kind and owner inside the view; the stats popup lists the troop's fighting stats;
+## enemy units are never shown.
 
 const PANEL_SCENE := preload("res://scenes/ui/unit_panel.tscn")
 const UNIT_SCENE := preload("res://scenes/units/unit.tscn")
@@ -67,7 +66,6 @@ func _run() -> void:
 	_check(panel.weapon_slot.text == "Weapon: Sword", "weapon slot, got '%s'" % panel.weapon_slot.text)
 	_check(panel.armor_slot.text == "Armour: Mail", "armour slot, got '%s'" % panel.armor_slot.text)
 	_check(panel.shield_slot.text == "Shield: Round shield", "shield slot, got '%s'" % panel.shield_slot.text)
-	_check(not panel.build_menu.visible, "no build menu without the game asking")
 
 	var stats: String = panel.stats_text(sword)
 	for part in ["Swordsman", "HP: ", "Speed: ", "Damage: Cutting 12, Piercing 7", "Reach: 46",
@@ -77,12 +75,9 @@ func _run() -> void:
 
 	sword.selected = false
 	worker.selected = true
-	panel.set_build_menu_visible(true)
 	panel.refresh()
 	_check(panel.name_label.text == "Worker", "worker name")
 	_check(not panel.equipment.visible, "worker has no equipment slots")
-	_check(panel.build_menu.visible, "build menu shown inside the panel for workers")
-	_check(panel.build_menu.get_parent().get_parent() == panel, "build menu is part of the unit panel")
 	_check(panel.stats_text(worker).contains("Carrying: nothing"), "worker stats say what it carries")
 
 	sword.selected = true
@@ -138,7 +133,6 @@ func _run() -> void:
 
 	for unit: Unit in [sword, bow, worker]:
 		unit.selected = false
-	panel.set_build_menu_visible(false)
 	panel.refresh()
 	_check(not panel.visible, "hidden again once nothing is selected")
 

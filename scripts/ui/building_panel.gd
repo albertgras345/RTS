@@ -1,105 +1,45 @@
 class_name BuildingPanel
 extends CanvasLayer
-## Info panel for the building this player has selected: hp, what it
-## stores, its production timers and slots, and its menu (forge orders,
-## barracks gear, church research, buying carts). Docked bottom-left, where
-## the unit panel sits while units are selected. Local only: it reads the
-## building's replicated properties every frame and never changes them.
+## Info panel, bottom left (where the unit panel sits while our units are
+## selected): what the selected building of ours is doing (hp, what it
+## stores, production timers and slots), or what the player is inspecting
+## that isn't theirs: a resource (amount left of its total), a goods pile,
+## an animal, an enemy unit or building. Its commands are on the command
+## card. Local only: it reads replicated properties and never changes them.
 
-## Same plain block as the HUD panels.
-const PANEL_COLOUR := Color("2b2118e6")
-const PANEL_BORDER := Color("6b5232")
-const TEXT_COLOUR := Color("f0e6d2")
+## Resource names by ResourceNode.Type, as the player sees them.
+const RESOURCE_NAMES: Array[String] = ["Tree", "Stone", "Berry bush", "Metal ore"]
 
 @onready var panel: PanelContainer = $Panel
 @onready var title: Label = %Title
 @onready var body: Label = %Body
 
-var _building: Building = null
-## Forge: what to make (first entry Auto, then every Gear item).
-var _order_row: HBoxContainer
-var _order_box: OptionButton
-## Barracks: the loadout its troops fetch, one list per slot.
-var _loadout_row: HBoxContainer
-var _loadout_boxes: Array[OptionButton] = []
-## Own storage: buy another cart.
-var _cart_button: Button
-## Church: one button per topic that can be researched next.
-var _research_row: VBoxContainer
-var _research_key := ""
+## Our selected building, or what is inspected; null hides the panel.
+var _target: Node2D = null
 
 
 func _ready() -> void:
-	var style := StyleBoxFlat.new()
-	style.bg_color = PANEL_COLOUR
-	style.border_color = PANEL_BORDER
-	style.set_border_width_all(2)
-	style.set_corner_radius_all(6)
-	style.set_content_margin_all(8)
-	panel.add_theme_stylebox_override("panel", style)
-	title.add_theme_color_override("font_color", TEXT_COLOUR)
+	panel.add_theme_stylebox_override("panel", UiStyle.panel_style())
+	title.add_theme_color_override("font_color", UiStyle.TEXT_COLOUR)
 	# The emblem sits left of the name.
 	var title_style := StyleBoxEmpty.new()
 	title_style.content_margin_left = 30.0
 	title.add_theme_stylebox_override("normal", title_style)
 	title.custom_minimum_size.y = 26.0
 	title.draw.connect(_draw_emblem)
-	body.add_theme_color_override("font_color", TEXT_COLOUR)
-	_order_row = HBoxContainer.new()
-	_order_row.name = "OrderRow"
-	var make := Label.new()
-	make.text = "Make:"
-	make.add_theme_color_override("font_color", TEXT_COLOUR)
-	make.add_theme_font_size_override("font_size", 13)
-	_order_row.add_child(make)
-	_order_box = OptionButton.new()
-	_order_box.name = "Order"
-	_order_box.focus_mode = Control.FOCUS_NONE
-	_order_box.add_theme_font_size_override("font_size", 13)
-	_order_box.add_item("Auto", 0)
-	for item in Gear.count():
-		_order_box.add_item("%s (tier %d)" % [Gear.name_of(item), Gear.tier(item)], item + 1)
-	_order_box.item_selected.connect(_on_order_selected)
-	_order_row.add_child(_order_box)
-	_order_row.hide()
-	body.get_parent().add_child(_order_row)
-	_loadout_row = HBoxContainer.new()
-	_loadout_row.name = "LoadoutRow"
-	var gear_label := Label.new()
-	gear_label.text = "Gear:"
-	gear_label.add_theme_color_override("font_color", TEXT_COLOUR)
-	gear_label.add_theme_font_size_override("font_size", 13)
-	_loadout_row.add_child(gear_label)
-	for names: Array[String] in [Equipment.WEAPON_NAMES, Equipment.ARMOR_NAMES, Equipment.SHIELD_NAMES]:
-		var box := OptionButton.new()
-		box.focus_mode = Control.FOCUS_NONE
-		box.add_theme_font_size_override("font_size", 13)
-		for value in names.size():
-			box.add_item(names[value], value)
-		box.item_selected.connect(_on_loadout_selected.unbind(1))
-		_loadout_row.add_child(box)
-		_loadout_boxes.append(box)
-	_loadout_row.hide()
-	body.get_parent().add_child(_loadout_row)
-	_cart_button = Button.new()
-	_cart_button.name = "BuyCart"
-	_cart_button.focus_mode = Control.FOCUS_NONE
-	_cart_button.add_theme_font_size_override("font_size", 13)
-	_cart_button.text = "Buy cart: %s" % Prices.text(Prices.of_cart())
-	_cart_button.pressed.connect(_on_buy_cart)
-	_cart_button.hide()
-	body.get_parent().add_child(_cart_button)
-	_research_row = VBoxContainer.new()
-	_research_row.name = "ResearchRow"
-	_research_row.hide()
-	body.get_parent().add_child(_research_row)
+	body.add_theme_color_override("font_color", UiStyle.TEXT_COLOUR)
 	panel.hide()
 
 
 ## Connected to the game's building_selected_changed.
 func show_building(building: Building) -> void:
-	# Stone walls have their own menu (WallMenu) in the same spot.
-	_building = null if building is StoneWall else building
+	_target = building
+	_refresh()
+
+
+## Connected to the game's inspected_changed.
+func show_inspected(target: Node2D) -> void:
+	_target = target
 	_refresh()
 
 
@@ -108,18 +48,17 @@ func _process(_delta: float) -> void:
 
 
 func _refresh() -> void:
-	if not is_instance_valid(_building) or _building.is_queued_for_deletion() or not _building.selected:
-		_building = null
+	if not is_instance_valid(_target) or _target.is_queued_for_deletion() \
+			or (_target is Building and (_target as Building).owner_peer == multiplayer.get_unique_id()
+				and not (_target as Building).selected):
+		_target = null
 		panel.hide()
 		return
-	if title.text != title_of(_building):
-		title.text = title_of(_building)
+	var name_text := name_of(_target)
+	if title.text != name_text:
+		title.text = name_text
 		title.queue_redraw()
-	body.text = describe(_building)
-	_refresh_order()
-	_refresh_loadout()
-	_refresh_research()
-	_refresh_cart_button()
+	body.text = describe_any(_target)
 	panel.show()
 	_fit()
 
@@ -134,105 +73,8 @@ func _fit() -> void:
 	panel.offset_top = panel.offset_bottom - wanted.y
 
 
-## The forge's "Make" choice: only for our own forge; locked tiers greyed out.
-func _refresh_order() -> void:
-	var forge := _building as Forge
-	_order_row.visible = forge != null and forge.is_complete
-	if not _order_row.visible or _order_box.get_popup().visible:
-		return
-	var game := get_tree().get_first_node_in_group("game")
-	for item in Gear.count():
-		var unlocked: int = game.my_gear_tier(Gear.track(item)) if game else Gear.BASE_TIER
-		_order_box.set_item_disabled(item + 1, Gear.tier(item) > unlocked)
-	var index := _order_box.get_item_index(forge.order + 1)
-	if _order_box.selected != index:
-		_order_box.select(index)
-
-
-## The church's research buttons: the next topic of each track, greyed
-## out while it researches or is broken.
-func _refresh_research() -> void:
-	var church := _building as Church
-	var game := get_tree().get_first_node_in_group("game")
-	_research_row.visible = church != null and church.is_complete and game != null
-	if not _research_row.visible:
-		return
-	var tiers: PackedInt32Array = game.my_tiers()
-	var busy := church.researching != Research.NONE or not church.is_working()
-	var key := "%s %s" % [tiers, busy]
-	if key == _research_key:
-		return
-	_research_key = key
-	for child in _research_row.get_children():
-		child.queue_free()
-	for topic in Research.TOPICS.size():
-		if not Research.is_next(topic, tiers):
-			continue
-		var button := Button.new()
-		button.focus_mode = Control.FOCUS_NONE
-		button.add_theme_font_size_override("font_size", 13)
-		button.text = "Research %s: %s, %.0f s" % [Research.name_of(topic),
-				Prices.text(Research.cost(topic)), Research.time(topic) * DebugSettings.timer_scale]
-		button.disabled = busy
-		button.pressed.connect(func() -> void: game.request_research.rpc_id(1, church.name, topic))
-		_research_row.add_child(button)
-
-
-## The barracks' loadout lists: only for our own barracks.
-func _refresh_loadout() -> void:
-	var barracks := _building as Barracks
-	_loadout_row.visible = barracks != null
-	if barracks == null:
-		return
-	for slot in _loadout_boxes.size():
-		var box := _loadout_boxes[slot]
-		if not box.get_popup().visible and box.selected != barracks.gear_loadout[slot]:
-			box.select(barracks.gear_loadout[slot])
-
-
-func _on_loadout_selected() -> void:
-	var barracks := _building as Barracks
-	var game := get_tree().get_first_node_in_group("game")
-	if barracks == null or game == null:
-		return
-	var values := [_loadout_boxes[0].selected, _loadout_boxes[1].selected, _loadout_boxes[2].selected]
-	# A two-handed weapon drops the shield (and a shield, a two-handed weapon).
-	if not Equipment.is_valid(values[0], values[1], values[2]):
-		if values[2] != barracks.gear_loadout[2]:  # The shield was picked last.
-			values[0] = Equipment.Weapon.NONE
-		else:
-			values[2] = Equipment.Shield.NONE
-	game.request_loadout.rpc_id(1, barracks.name, values[0], values[1], values[2])
-
-
-## The storage's "Buy cart" button: only for our own finished storage,
-## greyed out when broken or full of carts.
-func _refresh_cart_button() -> void:
-	var storage := _building as Storage
-	_cart_button.visible = storage != null and storage.is_complete \
-			and storage.owner_peer == multiplayer.get_unique_id()
-	if _cart_button.visible:
-		_cart_button.disabled = not storage.can_buy_cart()
-
-
-func _on_buy_cart() -> void:
-	var storage := _building as Storage
-	var game := get_tree().get_first_node_in_group("game")
-	if storage == null or game == null:
-		return
-	game.request_buy_cart.rpc_id(1, storage.name)
-
-
-func _on_order_selected(index: int) -> void:
-	var forge := _building as Forge
-	var game := get_tree().get_first_node_in_group("game")
-	if forge == null or game == null:
-		return
-	game.request_forge_order.rpc_id(1, forge.name, _order_box.get_item_id(index) - 1)
-
-
 func _draw_emblem() -> void:
-	if _building == null:
+	if not _target is Building:
 		return
 	var emblem := Sprites.emblem_of(title.text)
 	if emblem != "":
@@ -244,8 +86,56 @@ static func title_of(building: Building) -> String:
 	return building.label().split("\n")[0]
 
 
-## Everything the panel says about `building`, one fact per line.
+## The panel's title for anything it can show.
+static func name_of(target: Node2D) -> String:
+	if target is Building:
+		return title_of(target as Building)
+	if target is Unit:
+		return UnitKinds.name_of(target as Unit)
+	if target is Carcass:
+		return "%s carcass" % Animal.NAMES[(target as Carcass).species]
+	if target is ResourceNode:
+		return RESOURCE_NAMES[(target as ResourceNode).type]
+	if target is GoodsPile:
+		return "Goods pile"
+	return ""
+
+
+## The panel's text for anything it can show.
+static func describe_any(target: Node2D) -> String:
+	if target is Building:
+		var building := target as Building
+		var text := describe(building)
+		if building.is_inside_tree() and building.owner_peer != building.multiplayer.get_unique_id():
+			text = "Enemy building\n" + text.left(text.rfind("\n"))  # No cancel/demolish hint.
+		return text
+	if target is Unit:
+		return UnitPanel.stats_text(target as Unit)
+	if target is ResourceNode:
+		return describe_resource(target as ResourceNode)
+	if target is GoodsPile:
+		var pile := target as GoodsPile
+		return "Goods: %s\nGear: %s\nAny cart can pick it up" % [goods_text(pile.stored), Gear.text(pile.gear)]
+	return ""
+
+
+## Amount left of the total, and who can gather it.
+static func describe_resource(node: ResourceNode) -> String:
+	var lines: PackedStringArray = [
+		"%s left: %d / %d" % [ResourceNode.TYPE_NAMES[node.type], node.amount, maxi(node.total, node.amount)],
+	]
+	if node is Carcass:
+		lines.append("Workers gather it, or a cart hauls it to a tannery")
+	elif node.is_block():
+		lines.append("A block of rock: workers dig in from the outside")
+	return "\n".join(lines)
+
+
+## Everything the panel says about `building`, one fact per line. The
+## last line is always the cancel / demolish hint.
 static func describe(building: Building) -> String:
+	if building is StoneWall:
+		return wall_text(building as StoneWall)
 	var lines: PackedStringArray = []
 	var built := building.standing.count(1)
 	var blocks := building.standing.size()
@@ -273,8 +163,10 @@ static func describe(building: Building) -> String:
 			lines.append("Carts: %d / %d" % [storage.cart_count, Storage.MAX_CARTS])
 	elif building is Producer:
 		lines.append_array(slot_lines(building as Producer))
-		if building is Barracks and (building as Barracks).has_loadout():
-			lines.append("New troops fetch their gear from an armoury")
+		if building is Barracks:
+			lines.append("Gear: %s" % loadout_text(building as Barracks))
+			if (building as Barracks).has_loadout():
+				lines.append("New troops fetch their gear from an armoury")
 	elif building is Forge:
 		lines.append_array(forge_lines(building as Forge))
 	elif building is Church:
@@ -331,6 +223,7 @@ static func slot_lines(producer: Producer) -> PackedStringArray:
 
 static func forge_lines(forge: Forge) -> PackedStringArray:
 	var lines: PackedStringArray = []
+	lines.append("Order: %s" % ("Auto" if forge.order == Forge.AUTO else Gear.name_of(forge.order)))
 	if forge.making != Gear.NONE:
 		lines.append("Making: %s, %.1f s left" % [Gear.name_of(forge.making), forge.making_left])
 	elif Gear.total(forge.output) >= Forge.OUTPUT_CAP:
@@ -347,7 +240,7 @@ static func church_lines(church: Church) -> PackedStringArray:
 	if church.researching != Research.NONE:
 		lines.append("Researching: %s, %.1f s left" % [Research.name_of(church.researching), church.research_left])
 	elif church.is_complete:
-		lines.append("Pick what to research below")
+		lines.append("Pick what to research on the command card")
 	var game := church.get_tree().get_first_node_in_group("game") if church.is_inside_tree() else null
 	if game:
 		lines.append("Gear tiers: weapons %d, armour %d" % [game.my_gear_tier(Gear.Track.WEAPONS),
@@ -363,3 +256,25 @@ static func breed_text(stable: Stable) -> String:
 	if stable.riderless >= Stable.MAX_HORSES:
 		return "stable full"
 	return "in %.1f s" % stable.breed_left
+
+
+## "Sword, Mail, Round shield": what the barracks' new troops fetch.
+static func loadout_text(barracks: Barracks) -> String:
+	var values := barracks.wanted()
+	return "%s, %s, %s" % [Equipment.WEAPON_NAMES[values[0]], Equipment.ARMOR_NAMES[values[1]],
+			Equipment.SHIELD_NAMES[values[2]]]
+
+
+## A stone wall is shown block by block: the selected one.
+static func wall_text(wall: StoneWall) -> String:
+	var block := maxi(wall.selected_block, 0)
+	var door := wall.is_door_block(block)
+	var game := wall.get_tree().get_first_node_in_group("game") if wall.is_inside_tree() else null
+	var in_keep: bool = game != null and game.keeps != null and game.keeps.is_keep_wall(wall)
+	var lines: PackedStringArray = [
+		"%s (block %d of %d)" % ["Keep door" if door else "Stone wall", block + 1, wall.block_count()],
+		"HP %d / %d" % [wall.hp_of_block(block), StoneWall.KEEP_DOOR_HP if door else StoneWall.STONE_HP],
+		"Under construction" if not wall.is_complete else "Part of a keep" if in_keep else "Close a ring of walls to make a keep",
+		"Hold Delete to demolish this block" if wall.is_complete else "C cancels this block",
+	]
+	return "\n".join(lines)
