@@ -87,10 +87,21 @@ var _placing_side := Building.Side.BOTTOM
 var _pop_sent: Dictionary = {}
 var _pop_timer := 0.0
 var _delete_held := 0.0
+## Finds and labels keeps (rings of stone walls), on every peer.
+var keeps: Keeps
+## Local: cell where the stone wall drag started, or NO_CELL.
+var _wall_from := NO_CELL
+## Local: where the selected building was clicked (a keep door goes there).
+var _selected_point := Vector2.ZERO
+const NO_CELL := Vector2i(-1, -1)
 
 
 func _ready() -> void:
 	units.child_entered_tree.connect(_on_unit_added)
+	keeps = Keeps.new()
+	keeps.name = "Keeps"
+	keeps.buildings = buildings
+	add_child(keeps)
 
 
 ## Checked every frame so the build menu also closes when the selected
@@ -169,6 +180,13 @@ func _add_player(peer_id: int) -> void:
 	_send_stock(peer_id)
 
 
+## Server only (debug menu): a unit for an existing player, or null.
+func spawn_for(peer_id: int, scene: PackedScene, pos: Vector2, loadout: Array = []) -> Unit:
+	if not _teams.has(peer_id):
+		return null
+	return _spawn_unit(scene, peer_id, _teams[peer_id], pos, loadout)
+
+
 ## `loadout` ([weapon, armour, shield, ...]) equips a troop before it spawns,
 ## so clients get it with the spawn.
 func _spawn_unit(scene: PackedScene, peer_id: int, team: int, pos: Vector2, loadout: Array = []) -> Unit:
@@ -190,6 +208,34 @@ func add_stock(peer_id: int, type: ResourceNode.Type, amount: int) -> void:
 		return
 	_stock[peer_id][type] += amount
 	_send_stock(peer_id)
+
+
+## Server only: the player's spendable stock (a copy).
+func stock_of(peer_id: int) -> PackedInt32Array:
+	return _stock[peer_id].duplicate() if _stock.has(peer_id) else PackedInt32Array()
+
+
+## Server only: takes `cost` out of the player's stock and out of their
+## storages (so a storage lost later doesn't take spent goods off again).
+## Returns false, taking nothing, if they can't afford it.
+func spend(peer_id: int, cost: PackedInt32Array) -> bool:
+	if not _stock.has(peer_id) or not Prices.can_afford(_stock[peer_id], cost):
+		return false
+	for type in cost.size():
+		_stock[peer_id][type] -= cost[type]
+		var left := cost[type]
+		for storage: Storage in get_tree().get_nodes_in_group("storages"):
+			if left <= 0:
+				break
+			if storage.owner_peer != peer_id or storage.stored[type] <= 0:
+				continue
+			var taken := mini(left, storage.stored[type])
+			var s := storage.stored.duplicate()
+			s[type] -= taken
+			storage.stored = s
+			left -= taken
+	_send_stock(peer_id)
+	return true
 
 
 func _send_stock(peer_id: int) -> void:
@@ -278,6 +324,7 @@ func start_placing(type_id: int) -> void:
 
 func cancel_placing() -> void:
 	_placing = -1
+	_wall_from = NO_CELL
 	overlay.clear_ghost()
 
 
@@ -294,6 +341,22 @@ func _placement_input(event: InputEvent) -> bool:
 		if key == KEY_Q or key == KEY_E:
 			# Q turns the door anticlockwise, E clockwise.
 			_placing_side = wrapi(_placing_side + (1 if key == KEY_E else -1), 0, 4)
+			_update_ghost()
+			return true
+	# Stone walls: press where the wall starts, drag, release to place.
+	if event is InputEventMouseButton and BuildingTypes.is_wall(_placing):
+		var mb := event as InputEventMouseButton
+		if mb.button_index == MOUSE_BUTTON_LEFT and mb.pressed:
+			_wall_from = NavGrid.cell_of(get_global_mouse_position())
+			_update_ghost()
+			return true
+		if mb.button_index == MOUSE_BUTTON_LEFT and _wall_from != NO_CELL:
+			var wall := _ghost_rect()
+			_wall_from = NO_CELL
+			if wall.size != Vector2i.ZERO and can_place(_placing, wall.position, 0, wall.size):
+				request_place.rpc_id(1, _placing, wall.position, _selected_names(), 0, wall.size)
+				if not mb.shift_pressed:
+					cancel_placing()
 			_update_ghost()
 			return true
 	if event is InputEventMouseButton and event.pressed:
@@ -316,27 +379,55 @@ func _ghost_origin() -> Vector2i:
 	return NavGrid.cell_of(get_global_mouse_position()) - size / 2
 
 
+## Footprint the ghost shows. A stone wall runs from where the drag started
+## (or the mouse, before it starts), trimmed where it meets our walls.
+func _ghost_rect() -> Rect2i:
+	if not BuildingTypes.is_wall(_placing):
+		return Rect2i(_ghost_origin(), BuildingTypes.size_of(_placing))
+	var mouse := NavGrid.cell_of(get_global_mouse_position())
+	if _wall_from == NO_CELL:
+		return StoneWall.drag_rect(mouse, mouse + Vector2i(StoneWall.DEFAULT_LENGTH - 1, 0))
+	return StoneWall.trim(StoneWall.drag_rect(_wall_from, mouse), _own_wall_rects(multiplayer.get_unique_id()))
+
+
+func _own_wall_rects(peer_id: int) -> Array[Rect2i]:
+	var rects: Array[Rect2i] = []
+	for building: Building in buildings.get_children():
+		if building is StoneWall and building.owner_peer == peer_id:
+			rects.append(building.footprint())
+	return rects
+
+
 func _update_ghost() -> void:
 	if _placing == -1:
 		return
-	var origin := _ghost_origin()
-	var rect := Rect2(Vector2(origin) * NavGrid.CELL, Vector2(BuildingTypes.size_of(_placing)) * NavGrid.CELL)
-	overlay.show_ghost(rect, can_place(_placing, origin), _placing_side)
+	var rect := _ghost_rect()
+	var world := Rect2(Vector2(rect.position) * NavGrid.CELL, Vector2(rect.size) * NavGrid.CELL)
+	var ok := rect.size != Vector2i.ZERO and can_place(_placing, rect.position, 0, rect.size)
+	overlay.show_ghost(world, ok, -1 if BuildingTypes.is_wall(_placing) else _placing_side)
 
 
 ## True if building `type_id` fits with its top-left at `origin`: inside the
 ## map, at least one free cell from other buildings, and no resource inside.
+## A stone wall (`size` = its dragged footprint) may touch our other stone
+## walls, so they can close a keep.
 ## Runs on every peer (for the green/red ghost) and on the server to check.
-func can_place(type_id: int, origin: Vector2i, peer_id := 0) -> bool:
+func can_place(type_id: int, origin: Vector2i, peer_id := 0, size := Vector2i.ZERO) -> bool:
 	if peer_id == 0:
 		peer_id = multiplayer.get_unique_id() if multiplayer.has_multiplayer_peer() else 1
 	if type_id < 0 or type_id >= BuildingTypes.LIST.size():
 		return false
-	var rect := Rect2i(origin, BuildingTypes.size_of(type_id))
+	var wall := BuildingTypes.is_wall(type_id)
+	if wall and size == Vector2i.ZERO:
+		size = BuildingTypes.size_of(type_id)
+	if wall and not StoneWall.is_valid_size(size):
+		return false
+	var rect := Rect2i(origin, size if wall else BuildingTypes.size_of(type_id))
 	if not Rect2i(Vector2i.ZERO, NavGrid.SIZE).encloses(rect):
 		return false
 	for building: Building in buildings.get_children():
-		if building.footprint().grow(1).intersects(rect):
+		var gap := 0 if wall and building is StoneWall and building.owner_peer == peer_id else 1
+		if building.footprint().grow(gap).intersects(rect):
 			return false
 	var world_rect := Rect2(Vector2(rect.position) * NavGrid.CELL, Vector2(rect.size) * NavGrid.CELL)
 	for node: ResourceNode in resources.get_children():
@@ -371,7 +462,39 @@ func _select(from: Vector2, to: Vector2, add: bool) -> void:
 	var building := _building_at(to) if is_click and not any_unit and not add else null
 	if building and building.owner_peer != multiplayer.get_unique_id():
 		building = null
+	_selected_point = to
 	_set_selected_building(building)
+
+
+## Local: [the selected building or null, where it was clicked]. The wall
+## menu reads it.
+func selected_building() -> Array:
+	return [_selected_building if is_instance_valid(_selected_building) else null, _selected_point]
+
+
+## Local: asks the server for a keep door in the selected stone wall, where
+## it was clicked (the wall menu's "Door" button).
+func add_keep_door() -> void:
+	var wall := _selected_building as StoneWall if is_instance_valid(_selected_building) else null
+	if wall:
+		request_keep_door.rpc_id(1, wall.name, _selected_point)
+
+
+## Runs on the server. Only the owner's finished walls that close a keep get
+## a door.
+@rpc("any_peer", "call_local", "reliable")
+func request_keep_door(wall_name: String, point: Vector2) -> void:
+	if not multiplayer.is_server():
+		return
+	var sender := multiplayer.get_remote_sender_id()
+	if sender == 0:
+		sender = 1
+	var wall := buildings.get_node_or_null(NodePath(wall_name)) as StoneWall
+	if wall == null or wall.owner_peer != sender or not wall.is_complete or wall.is_queued_for_deletion():
+		return
+	keeps.refresh()
+	if keeps.is_keep_wall(wall):
+		wall.add_door_at(point)
 
 
 func _set_selected_building(building: Building) -> void:
@@ -601,7 +724,7 @@ func _physics_process(_delta: float) -> void:
 ## while fewer than MAX_HORSES of its horses are riderless.
 func _run_stable(stable: Stable) -> void:
 	while is_inside_tree():
-		await get_tree().create_timer(Stable.BREED_TIME).timeout
+		await get_tree().create_timer(Stable.BREED_TIME * DebugSettings.timer_scale).timeout
 		if not is_instance_valid(stable) or not _teams.has(stable.owner_peer):
 			return
 		if not stable.is_working():
@@ -665,7 +788,7 @@ func request_gather(unit_names: PackedStringArray, resource_name: String) -> voi
 ## Server only: a storage was finished; its cart arrives 2 s later, in
 ## its centre.
 func _on_storage_completed(storage: Storage) -> void:
-	await get_tree().create_timer(CART_DELAY).timeout
+	await get_tree().create_timer(CART_DELAY * DebugSettings.timer_scale).timeout
 	if not is_instance_valid(storage) or not _teams.has(storage.owner_peer):
 		return
 	_spawn_cart(storage)
@@ -685,7 +808,7 @@ func _on_cart_exiting(cart: Cart) -> void:
 	var storage = cart.home
 	if cart.hp > 0 or not is_inside_tree() or not is_instance_valid(storage):
 		return  # Removed for another reason (its player left), or homeless.
-	await get_tree().create_timer(CART_RESPAWN).timeout
+	await get_tree().create_timer(CART_RESPAWN * DebugSettings.timer_scale).timeout
 	if not is_instance_valid(storage) or storage.is_queued_for_deletion() or not _teams.has(storage.owner_peer):
 		return
 	for unit in units.get_children():
@@ -706,7 +829,7 @@ func _on_producer_completed(producer: Producer) -> void:
 func _fill_slot(producer: Producer, slot: int, delay: float) -> void:
 	if not is_inside_tree():
 		return
-	await get_tree().create_timer(delay).timeout
+	await get_tree().create_timer(delay * DebugSettings.timer_scale).timeout
 	# Wait while the building is broken or its owner is at the population cap.
 	while is_instance_valid(producer) and _teams.has(producer.owner_peer) \
 			and (not producer.is_working() or pop_of(producer.owner_peer, producer.makes_troops())
@@ -775,17 +898,24 @@ func request_building_order(unit_names: PackedStringArray, building_name: String
 
 
 ## Runs on the server. Places a blueprint; the sender's selected workers
-## start building it. Everything is free for now.
+## start building it. It costs its Prices unless DebugSettings.free_buildings
+## (the default for now); a player who can't pay gets nothing.
 @rpc("any_peer", "call_local", "reliable")
-func request_place(type_id: int, origin: Vector2i, unit_names: PackedStringArray, door_side := 0) -> void:
+func request_place(type_id: int, origin: Vector2i, unit_names: PackedStringArray, door_side := 0,
+		size := Vector2i.ZERO) -> void:
 	if not multiplayer.is_server():
 		return
 	var sender := multiplayer.get_remote_sender_id()
 	if sender == 0:
 		sender = 1
-	var building := place_building(sender, type_id, origin, door_side)
+	var cost := Prices.of_building(type_id)
+	if not DebugSettings.free_buildings and not Prices.can_afford(stock_of(sender), cost):
+		return
+	var building := place_building(sender, type_id, origin, door_side, size)
 	if building == null:
 		return
+	if not DebugSettings.free_buildings:
+		spend(sender, cost)
 	for unit in _owned_units(unit_names):
 		if unit is Worker:
 			(unit as Worker).command_build(building)
@@ -793,11 +923,11 @@ func request_place(type_id: int, origin: Vector2i, unit_names: PackedStringArray
 
 ## Server only: places a blueprint of `type_id` for `peer_id` with its
 ## top-left at `origin`, or returns null if it doesn't fit. Used by
-## request_place and by the StrategicAI.
-func place_building(peer_id: int, type_id: int, origin: Vector2i, door_side := 0) -> Building:
-	if not _teams.has(peer_id) or not can_place(type_id, origin, peer_id):
+## request_place and by the StrategicAI. `size` is a stone wall's footprint.
+func place_building(peer_id: int, type_id: int, origin: Vector2i, door_side := 0, size := Vector2i.ZERO) -> Building:
+	if not _teams.has(peer_id) or not can_place(type_id, origin, peer_id, size):
 		return null
-	var building := BuildingTypes.instantiate(type_id, origin, peer_id, _teams[peer_id])
+	var building := BuildingTypes.instantiate(type_id, origin, peer_id, _teams[peer_id], size)
 	building.door_side = clampi(door_side, 0, 3)
 	building.destroyed.connect(_release_building.bind(building))
 	if building is Storage:
@@ -878,6 +1008,8 @@ func _is_troop(unit: Unit) -> bool:
 ## the player begins with; every finished house adds its slots to the worker
 ## cap, every barracks to the troop cap. Removing or losing one lowers it.
 func pop_cap_of(peer_id: int, troops: bool) -> int:
+	if DebugSettings.no_pop_cap:
+		return 9999
 	var cap := BASE_TROOP_CAP if troops else BASE_WORKER_CAP
 	for building: Building in buildings.get_children():
 		if building is Producer and building.owner_peer == peer_id and building.is_complete \
