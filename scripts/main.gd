@@ -35,6 +35,7 @@ func _ready() -> void:
 	game.stock_changed.connect(hud.show_stock)
 	game.pop_changed.connect(hud.show_pop)
 	hud.build_requested.connect(game.start_placing)
+	hud.set_units_root(game.units)
 	# Lives on the HUD layer so it shows and hides with the HUD.
 	var minimap: Minimap = MINIMAP_SCENE.instantiate()
 	minimap.game = game
