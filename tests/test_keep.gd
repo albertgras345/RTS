@@ -4,12 +4,12 @@ extends SceneTree
 ##  1. Dragging: a drag gives a straight wall of 2 x 2 blocks on the block
 ##     grid; a drag that starts on our wall is trimmed to join it; bad
 ##     sizes and off-grid walls are refused.
-##  2. Our walls may touch each other but not overlap.
+##  2. Walls and buildings may touch each other but not overlap.
 ##  3. No keep until the ring is closed. Workers outside finish the last
 ##     wall from outside (each 2 x 2 block rises as one).
 ##  4. The closed ring is a keep with 4 walls and a floor; a house fits
 ##     inside.
-##  5. Nobody can walk in until a door is added. A lone wall gets no door.
+##  5. Nobody can walk in until a door is added. A lone wall can get one too.
 ##  6. A keep door is one whole block; the owner walks in and an enemy
 ##     still can't.
 ##  7. A hit on one cell damages its whole block, and the block falls as
@@ -74,7 +74,9 @@ func _process(delta: float) -> bool:
 			var right := _place_wall(Vector2i(80, 40), Vector2i(4, 20), true)
 			_check(top != null and left != null and right != null, "walls should be allowed to touch our walls")
 			_check(not _game.can_place(WALL_ID, Vector2i(68, 36), 1, Vector2i(8, 4)), "walls must not overlap")
-			_check(not _game.can_place(HOUSE_ID, Vector2i(66, 30), 1), "other buildings keep their gap from walls")
+			_check(_game.can_place(HOUSE_ID, Vector2i(66, 28), 1), "other buildings may touch walls")
+			_check(not _game.can_place(HOUSE_ID, Vector2i(66, 29), 1), "other buildings must not overlap walls")
+			_check(not _game.can_place(HOUSE_ID, Vector2i(66, 28), 1, Vector2i.ZERO, 1), "a gap of 1 keeps a free cell")
 			_bottom = _place_wall(Vector2i(60, 60), Vector2i(24, 4), false)
 			_check(_bottom != null and _bottom.block_count() == 6, "a 12-cell wall should be 6 blocks")
 			_check(_bottom != null, "the bottom wall should fit")
@@ -105,14 +107,14 @@ func _process(delta: float) -> bool:
 				_check(found[0]["cells"].size() == 16 * 20, "the keep's inside should be 16 x 20 cells")
 				_check(found[0]["owner_peer"] == 1, "the keep should be ours")
 			_check(_game.can_place(HOUSE_ID, Vector2i(68, 44), 1), "a house should fit inside the keep")
-			# 5. Closed: no way in, and a lone wall gets no door.
+			# 5. Closed: no way in. A lone wall can get a door too.
 			var nav: NavGrid = _game.get_node("NavGrid")
 			var outside := NavGrid.centre_of(Vector2i(70, 72))
 			var inside := NavGrid.centre_of(Vector2i(70, 50))
 			_check(not _reaches(nav.find_path(1, outside, inside), inside), "a closed keep should have no way in")
 			var lone := _place_wall(Vector2i(100, 80), Vector2i(16, 4), true)
 			_game.request_keep_door(lone.name, lone.block_world_centre(1))
-			_check(not lone.has_door(), "a wall that closes no keep should get no door")
+			_check(lone.has_door() and lone.is_door_block(1), "a wall that closes no keep should get a door too")
 			# 6. Door: block 2 of the bottom wall (cells 34-35).
 			var door_point := _bottom.block_world_centre(2)
 			_check(_bottom.block_index_at(door_point + Vector2(-10, 10)) == 2, "any cell of a block should pick it")
