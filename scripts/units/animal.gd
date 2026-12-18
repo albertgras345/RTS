@@ -3,10 +3,12 @@ extends Unit
 ## Wild animal: belongs to nobody (owner NEUTRAL), lives round a home spot
 ## and is driven by the server like any other unit. Three species, three
 ## temperaments:
-##   deer: shy, grazes in herds and runs from anyone who comes close or hits it.
+##   deer: shy, grazes in herds and runs from anyone who comes close or hits it,
+##         but only for FLEE_BOUT seconds at a time: then it stops, tired.
 ##   boar: grazes alone or in pairs and charges whoever hurts it.
 ##   wolf: hunts in packs and attacks people who enter its territory; the
 ##         pack fights together and a badly hurt wolf runs off.
+## Boars and wolves give up a chase they can't win (CHASE_TIME, LEASH).
 ## Deer and boar leave a carcass (food, see Carcass) when
 ## killed. Players hunt by attacking them like any enemy unit; troops only
 ## pick a fight with them on their own when they are hostile (is_hostile).
@@ -31,19 +33,29 @@ const SIZE: Array[float] = [13.0, 12.0, 11.0]
 ## Food left in the carcass (0 = none).
 const FOOD: Array[int] = [100, 150, 0]
 
-## Grazing: a new spot within WANDER_RADIUS of home every few seconds.
-const WANDER_RADIUS := 110.0
+## Grazing: a new spot within WANDER_RADIUS of home every few seconds. A
+## herd shares one home, so it stays together.
+const WANDER_RADIUS := 60.0
 const WANDER_PAUSE := Vector2(3.0, 8.0)
 ## Deer run from people closer than this, and on any hit, for FLEE_TIME.
 const FLEE_DISTANCE := 130.0
 const FLEE_TIME := 3.0
 const FLEE_STEP := 60.0
+## A deer runs for at most FLEE_BOUT seconds in one go, then stands still to
+## catch its breath for TIRED_TIME, whoever is near: a chance for hunters.
+const FLEE_BOUT := 4.0
+const TIRED_TIME := 5.0
 ## Wolves attack people this close to them, while they are within
 ## TERRITORY of home; anyone fighting them further away than LEASH from
 ## home (boars too) is let go and the animal walks back.
 const WOLF_AGGRO := 150.0
 const TERRITORY := 260.0
-const LEASH := 380.0
+const LEASH := 300.0
+## Boars and wolves chasing someone they can't reach for CHASE_TIME seconds
+## give up, walk home and leave people alone for GIVE_UP_TIME (they still
+## bite anyone right next to them).
+const CHASE_TIME := 6.0
+const GIVE_UP_TIME := 10.0
 ## A wolf below this share of its hp gives up and runs.
 const WOLF_FLEE_HP := 0.3
 ## Pack mates within this distance join a wolf's fight.
@@ -66,6 +78,10 @@ var _flee_timer := 0.0
 var _wander_timer := 0.0
 var _wander_goal := Vector2.INF
 var _going_home := false
+var _run_time := 0.0
+var _tired_timer := 0.0
+var _chase_time := 0.0
+var _give_up_timer := 0.0
 
 
 func _init() -> void:
@@ -101,6 +117,16 @@ func display_name() -> String:
 ## anything that is attacking someone right now.
 func is_hostile() -> bool:
 	return temper() == Temper.PREDATOR or current_target() != null
+
+
+## Server only: a deer that ran out of breath and stands still.
+func is_tired() -> bool:
+	return _tired_timer > 0.0
+
+
+## Server only: a boar or wolf that gave up a chase and leaves people alone.
+func is_giving_up() -> bool:
+	return _give_up_timer > 0.0
 
 
 ## Food its carcass holds.
@@ -181,6 +207,7 @@ func _receive(by_type: Array, attacker: Unit) -> void:
 func _server_tick(delta: float) -> bool:
 	_wander_timer = maxf(_wander_timer - delta, 0.0)
 	_flee_timer = maxf(_flee_timer - delta, 0.0)
+	_give_up_timer = maxf(_give_up_timer - delta, 0.0)
 	_running = false
 	if _moving:  # Told to move (e.g. out of a new building's footprint).
 		_running = true
@@ -195,23 +222,41 @@ func _server_tick(delta: float) -> bool:
 
 
 func _shy_tick(delta: float) -> bool:
+	if _tired_timer > 0.0:
+		_tired_timer = maxf(_tired_timer - delta, 0.0)
+		_flee_timer = 0.0
+		return true  # Stands still, catching its breath.
 	var threat := _nearest_person(FLEE_DISTANCE)
 	if threat:
 		_flee_from = threat.position
 		_flee_timer = maxf(_flee_timer, 0.5)
 	if _flee_timer > 0.0 and _flee_from != Vector2.INF:
+		_run_time += delta
+		if _run_time >= FLEE_BOUT:
+			_tire()
+			return true
 		_run_from(_flee_from, delta)
 		return true
+	_run_time = maxf(_run_time - delta, 0.0)  # Gets its breath back.
 	_graze(delta)
 	return true
 
 
-## Boars: fight back (Unit._receive set the target) until led too far from home.
+## Out of breath: stop where it is. Once rested it walks back to its herd.
+func _tire() -> void:
+	_tired_timer = TIRED_TIME
+	_run_time = 0.0
+	_flee_timer = 0.0
+	_flee_from = Vector2.INF
+	_wander_goal = Vector2.INF
+	_path = PackedVector2Array()
+
+
+## Boars: fight back (Unit._receive set the target) until they give up.
 func _fight_tick(delta: float) -> bool:
-	if current_target() and _within_leash(current_target()):
+	if _keep_chasing(delta):
 		_running = true
 		return false
-	_attack_target = null
 	_graze(delta)
 	return true
 
@@ -222,24 +267,58 @@ func _predator_tick(delta: float) -> bool:
 		var threat := _nearest_person(FLEE_DISTANCE)
 		_run_from(threat.position if threat else _flee_from, delta)
 		return true
-	if current_target() == null and position.distance_to(home) <= TERRITORY:
+	if current_target() == null and _give_up_timer == 0.0 and position.distance_to(home) <= TERRITORY:
 		var prey := _nearest_person(WOLF_AGGRO)
 		if prey and prey.position.distance_to(home) <= TERRITORY:
 			_attack_target = prey
 			_call_pack(prey)
-	if current_target() and _within_leash(current_target()):
+	if _keep_chasing(delta):
 		_running = true
 		return false
-	_attack_target = null
 	_graze(delta)
 	return true
+
+
+## Whether to go on fighting the current target. A boar or wolf that has
+## chased someone out of reach for CHASE_TIME, or been led past LEASH,
+## gives up (see _give_up); while giving up it only bites back at whoever
+## is right next to it.
+func _keep_chasing(delta: float) -> bool:
+	var target := current_target()
+	if target == null:
+		_attack_target = null
+		_chase_time = 0.0
+		return false
+	var in_reach := position.distance_to(target.position) <= attack_range() * 1.5
+	if _give_up_timer > 0.0:
+		if in_reach:
+			return true
+		_attack_target = null
+		return false
+	if in_reach:
+		_chase_time = 0.0
+	else:
+		_chase_time += delta
+	if _chase_time >= CHASE_TIME or not _within_leash(target):
+		_give_up()
+		return false
+	return true
+
+
+## Let the target go and walk home.
+func _give_up() -> void:
+	_attack_target = null
+	_chase_time = 0.0
+	_give_up_timer = GIVE_UP_TIME
+	_going_home = true
 
 
 ## Pack mates that aren't fighting yet join in against `prey`.
 func _call_pack(prey: Unit) -> void:
 	for other in get_tree().get_nodes_in_group("animals"):
 		var mate := other as Animal
-		if mate == self or mate.herd != herd or mate.species != species or mate.is_queued_for_deletion():
+		if mate == self or mate.herd != herd or mate.species != species or mate.is_queued_for_deletion() \
+				or mate.is_giving_up():
 			continue
 		if mate.current_target() == null and mate.position.distance_to(position) <= PACK_CALL:
 			mate._attack_target = prey
@@ -293,7 +372,10 @@ func _graze(delta: float) -> void:
 			_wander_goal = Vector2.INF
 			_wander_timer = rng.randf_range(WANDER_PAUSE.x, WANDER_PAUSE.y)
 	elif _wander_timer == 0.0:
-		_wander_goal = home + Vector2.RIGHT.rotated(rng.randf() * TAU) * rng.randf() * WANDER_RADIUS
+		var goal := home + Vector2.RIGHT.rotated(rng.randf() * TAU) * rng.randf() * WANDER_RADIUS
+		var nav := _nav()
+		if nav == null or nav.is_walkable(NavGrid.cell_of(goal), owner_peer):
+			_wander_goal = goal  # Else try another spot next frame.
 
 
 # --- Drawing (every peer) ---

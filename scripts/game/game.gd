@@ -180,7 +180,8 @@ func start_server() -> void:
 		node.position = GameMap.tile_centre(entry[1])
 		resources.add_child(node, true)
 	for entry: Array in Fauna.plan(map, seed_value):
-		spawn_animal(entry[0], GameMap.tile_centre(entry[1]), entry[2])
+		var animal := spawn_animal(entry[0], GameMap.tile_centre(entry[1]), entry[2])
+		animal.home = GameMap.tile_centre(entry[3])  # The herd grazes round its centre.
 	Network.player_joined.connect(_add_player)
 	Network.player_left.connect(defeat)
 	_add_player(1)
