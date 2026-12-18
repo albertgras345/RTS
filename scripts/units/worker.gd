@@ -1,7 +1,9 @@
 class_name Worker
 extends Unit
 ## Gathers from a ResourceNode, carries up to CAPACITY, walks it into the
-## nearest own Camp that takes that resource and goes back for more. Builds
+## nearest own Camp that takes that resource and goes back for more. Each
+## gatherer holds its own spot next to the resource (GatherSpots), so a
+## group spreads over the trees or rock around where it was sent. Builds
 ## and repairs; after finishing a camp it starts gathering that camp's
 ## resource. Can be sent to drop a partial load in a camp or storage, then
 ## stays idle. Weak in a fight and never starts one. All of the job logic
@@ -18,6 +20,8 @@ const GATHER_INTERVAL := 0.5
 const GATHER_REACH := 10.0
 ## When a resource runs out, look for another of the same type this close.
 const SEARCH_RADIUS := 400.0
+## Close enough to its gather spot to stop walking.
+const SPOT_REACH := 2.0
 ## Seconds one worker needs to build a block from nothing (repairs take
 ## the same fraction of this as the hp missing).
 const BLOCK_BUILD_TIME := 0.5
@@ -39,7 +43,8 @@ enum Job { NONE, TO_RESOURCE, GATHERING, TO_CAMP, BUILDING, DROP_OFF }
 var _job := Job.NONE
 var _resource: ResourceNode = null
 var _resource_type := ResourceNode.Type.WOOD
-var _resource_spot := Vector2.ZERO
+## Where the player sent us: new spots are looked for around it.
+var _resource_anchor := Vector2.ZERO
 var _gather_timer := 0.0
 var _site: Building = null
 var _site_block := -1
@@ -101,14 +106,19 @@ func command_attack(target: Unit) -> void:
 	super(target)
 
 
+func _exit_tree() -> void:
+	GatherSpots.release(self)
+
+
 ## Server only: harvest this resource until told otherwise.
 func command_gather(resource: ResourceNode) -> void:
 	command_move(position)  # Clears any move/attack order.
 	_moving = false
 	if carried_amount > 0 and carried_type != resource.type:
 		carried_amount = 0  # Drops the other load, like most RTS games.
-	_set_resource(resource.harvest_target())  # Inside a rock: its outside first.
-	_job = Job.TO_RESOURCE if carried_amount < CAPACITY else Job.TO_CAMP
+	# The spot is claimed on the next tick (around the resource, or the
+	# rock's outside if it was deep inside one).
+	_start_gathering(resource.type, resource.position)
 
 
 ## Server only: build (or repair) this building of ours until it's done.
@@ -146,9 +156,13 @@ func _server_tick(delta: float) -> bool:
 			if not _resource_ok() and not _find_new_resource():
 				_job = Job.TO_CAMP if carried_amount > 0 else Job.NONE
 				return true
-			if _walk_to(_resource.position, _resource.radius() + radius() + GATHER_REACH, delta):
-				_job = Job.GATHERING
-				_gather_timer = GATHER_INTERVAL
+			if _walk_to(GatherSpots.spot_of(self), SPOT_REACH, delta):
+				if _in_reach():
+					_job = Job.GATHERING
+					_gather_timer = GATHER_INTERVAL
+					_resource_anchor = _resource.position  # Next spot: around here.
+				elif not _find_new_resource(_resource):
+					_job = Job.TO_CAMP if carried_amount > 0 else Job.NONE  # Spot out of reach.
 		Job.GATHERING:
 			if not _resource_ok():
 				_job = Job.TO_RESOURCE
@@ -165,7 +179,7 @@ func _server_tick(delta: float) -> bool:
 		Job.DROP_OFF:
 			_drop_off_tick(delta)
 		Job.TO_CAMP:
-			var camp := _nearest_camp()
+			var camp := _nearest_camp(carried_type)
 			if camp == null:
 				_job = Job.NONE
 				return true
@@ -211,10 +225,7 @@ func _finish_building() -> void:
 		return
 	if carried_amount > 0 and carried_type != camp.accepts:
 		carried_amount = 0
-	_resource_type = camp.accepts as ResourceNode.Type
-	_resource_spot = camp.centre()
-	if _find_new_resource():
-		_job = Job.TO_RESOURCE if carried_amount < CAPACITY else Job.TO_CAMP
+	_start_gathering(camp.accepts as ResourceNode.Type, camp.centre())
 
 
 func _drop_off_tick(delta: float) -> void:
@@ -234,37 +245,45 @@ func _drop_off_tick(delta: float) -> void:
 		_job = Job.NONE  # Can't get in.
 
 
-func _set_resource(resource: ResourceNode) -> void:
-	_resource = resource
-	_resource_type = resource.type
-	_resource_spot = resource.position
+## Gather `type` around `anchor` from now on; the spot is found on the
+## next tick.
+func _start_gathering(type: ResourceNode.Type, anchor: Vector2) -> void:
+	GatherSpots.release(self)
+	_resource = null
+	_resource_type = type
+	_resource_anchor = anchor
+	_job = Job.TO_RESOURCE if carried_amount < CAPACITY else Job.TO_CAMP
 
 
+## Our resource is still there and our spot on it still ours.
 func _resource_ok() -> bool:
-	return is_instance_valid(_resource) and not _resource.is_depleted()
+	return is_instance_valid(_resource) and not _resource.is_depleted() \
+			and GatherSpots.node_of(self) == _resource
 
 
-func _find_new_resource() -> bool:
-	var best: ResourceNode = null
-	var best_dist := SEARCH_RADIUS
-	for node: ResourceNode in get_tree().get_nodes_in_group("resources"):
-		if node.type != _resource_type or node.is_depleted() or not node.is_exposed():
-			continue
-		var dist := _resource_spot.distance_to(node.position)
-		if dist <= best_dist:
-			best = node
-			best_dist = dist
-	if best:
-		_set_resource(best)
-	return best != null
+## Close enough to our resource to gather it.
+func _in_reach() -> bool:
+	return position.distance_to(_resource.position) <= _resource.radius() + radius() + GATHER_REACH
 
 
-func _nearest_camp() -> Camp:
+## Claims a free spot on a resource of our type near where we were sent
+## (`skip` excluded) and makes it ours. False if there is none.
+func _find_new_resource(skip: ResourceNode = null) -> bool:
+	var camp := _nearest_camp(_resource_type)
+	var home := camp.centre() if camp else position
+	if not GatherSpots.claim(self, _resource_type, _resource_anchor, home, SEARCH_RADIUS, skip):
+		_resource = null
+		return false
+	_resource = GatherSpots.node_of(self)
+	return true
+
+
+func _nearest_camp(type: ResourceNode.Type) -> Camp:
 	var best: Camp = null
 	var best_dist := INF
 	for camp: Camp in get_tree().get_nodes_in_group("camps"):
 		if camp.owner_peer != owner_peer or camp.is_queued_for_deletion() \
-				or not camp.is_working() or not camp.accepts_type(carried_type):
+				or not camp.is_working() or not camp.accepts_type(type):
 			continue
 		var dist := position.distance_to(camp.centre())
 		if dist < best_dist:
