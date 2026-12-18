@@ -80,6 +80,12 @@ func is_idle() -> bool:
 	return super() and _job == Job.NONE
 
 
+## Server only: in the endless gather loop (to the resource, gathering, or
+## carrying to a camp). Used by OrderQueue.
+func is_gathering() -> bool:
+	return _job == Job.TO_RESOURCE or _job == Job.GATHERING or _job == Job.TO_CAMP
+
+
 ## Server only: the building this worker is building or repairing, or null.
 func building_site() -> Building:
 	return _site if _job == Job.BUILDING and is_instance_valid(_site) else null

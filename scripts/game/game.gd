@@ -89,6 +89,11 @@ var _placing_side := Building.Side.BOTTOM
 var _pop_sent: Dictionary = {}
 var _pop_timer := 0.0
 var _delete_held := 0.0
+## Shift + right click queues orders (see OrderQueue).
+var order_queue := OrderQueue.new()
+## Server only: while OrderQueue replays an order, the owner of the unit
+## (stands in for the RPC sender). 0 otherwise.
+var _queued_peer := 0
 ## Finds and labels keeps (rings of stone walls), on every peer.
 var keeps: Keeps
 ## Local: cell where the stone wall drag started, or NO_CELL.
@@ -100,6 +105,9 @@ const NO_CELL := Vector2i(-1, -1)
 
 func _ready() -> void:
 	units.child_entered_tree.connect(_on_unit_added)
+	order_queue.name = "OrderQueue"
+	order_queue.game = self
+	add_child(order_queue)
 	var groups := ControlGroups.new()
 	groups.name = "ControlGroups"
 	groups.units = units
@@ -315,7 +323,7 @@ func _unhandled_input(event: InputEvent) -> void:
 				overlay.clear()
 				_select(_drag_start, get_global_mouse_position(), mb.shift_pressed)
 		elif mb.button_index == MOUSE_BUTTON_RIGHT and mb.pressed:
-			_order(get_global_mouse_position())
+			_order(get_global_mouse_position(), mb.shift_pressed)
 	elif event is InputEventMouseMotion and _dragging:
 		overlay.show_rect(_drag_start, get_global_mouse_position())
 
@@ -362,7 +370,7 @@ func _placement_input(event: InputEvent) -> bool:
 			var wall := _ghost_rect()
 			_wall_from = NO_CELL
 			if wall.size != Vector2i.ZERO and can_place(_placing, wall.position, 0, wall.size):
-				request_place.rpc_id(1, _placing, wall.position, _selected_names(), 0, wall.size)
+				request_place.rpc_id(1, _placing, wall.position, _selected_names(), 0, wall.size, mb.shift_pressed)
 				if not mb.shift_pressed:
 					cancel_placing()
 			_update_ghost()
@@ -375,7 +383,7 @@ func _placement_input(event: InputEvent) -> bool:
 		if mb.button_index == MOUSE_BUTTON_LEFT:
 			var origin := _ghost_origin()
 			if can_place(_placing, origin):
-				request_place.rpc_id(1, _placing, origin, _selected_names(), _placing_side)
+				request_place.rpc_id(1, _placing, origin, _selected_names(), _placing_side, Vector2i.ZERO, mb.shift_pressed)
 				if not mb.shift_pressed:  # Shift keeps placing more.
 					cancel_placing()
 			return true
@@ -564,7 +572,8 @@ func request_remove(building_name: String) -> void:
 
 ## Right click: attack the enemy unit or enemy wall/door under the cursor,
 ## gather the resource under it, bring cargo into our camp, or just move.
-func _order(point: Vector2) -> void:
+## With Shift the order waits until the units finish their current ones.
+func _order(point: Vector2, queued := false) -> void:
 	var names := _selected_names()
 	if names.is_empty():
 		if is_instance_valid(_selected_building) and _selected_building.can_rally():
@@ -572,25 +581,46 @@ func _order(point: Vector2) -> void:
 		return
 	var enemy := _enemy_at(point)
 	if enemy:
-		request_attack.rpc_id(1, names, enemy.name)
+		_send_order(&"request_attack", names, [enemy.name], queued)
 		return
 	var horse := _own_horse_at(point)
 	if horse:
-		request_mount.rpc_id(1, names, horse.name)
+		_send_order(&"request_mount", names, [horse.name], queued)
 		return
 	var pile := _pile_at(point)
 	if pile:
-		request_pickup.rpc_id(1, names, pile.name)
+		_send_order(&"request_pickup", names, [pile.name], queued)
 		return
 	var building := _building_at(point)
 	if building:
-		request_building_order.rpc_id(1, names, building.name, point)
+		_send_order(&"request_building_order", names, [building.name, point], queued)
 		return
 	var resource := _resource_at(point)
 	if resource:
-		request_gather.rpc_id(1, names, resource.name)
+		_send_order(&"request_gather", names, [resource.name], queued)
 	else:
-		request_move.rpc_id(1, names, point)
+		_send_order(&"request_move", names, [point], queued)
+
+
+## Sends an order request to the server, now or into the units' queues.
+func _send_order(method: StringName, names: PackedStringArray, args: Array, queued: bool) -> void:
+	if queued:
+		order_queue.request_enqueue.rpc_id(1, method, names, args)
+	else:
+		callv(&"rpc_id", [1, method, names] + args)
+
+
+## Server only: OrderQueue replays a queued order for one unit through the
+## same request function a client would call.
+func run_queued_order(unit: Unit, method: StringName, args: Array) -> void:
+	_queued_peer = unit.owner_peer
+	callv(method, [PackedStringArray([unit.name])] + args)
+	_queued_peer = 0
+
+
+## Server only: the troop is on its way to mount a horse.
+func is_mounting(unit: Unit) -> bool:
+	return _mounting.has(unit)
 
 
 func _selected_names() -> PackedStringArray:
@@ -680,7 +710,7 @@ func request_attack(unit_names: PackedStringArray, target_name: String) -> void:
 
 ## Server only: the named units that belong to whoever sent the current RPC.
 func _owned_units(unit_names: PackedStringArray) -> Array[Unit]:
-	var sender := multiplayer.get_remote_sender_id()
+	var sender := _queued_peer if _queued_peer != 0 else multiplayer.get_remote_sender_id()
 	if sender == 0:
 		sender = 1
 	var owned: Array[Unit] = []
@@ -689,6 +719,8 @@ func _owned_units(unit_names: PackedStringArray) -> Array[Unit]:
 		if unit and unit.owner_peer == sender and not unit.is_queued_for_deletion():
 			owned.append(unit)
 			_mounting.erase(unit)  # Any new order cancels a pending mount.
+			if _queued_peer == 0:
+				order_queue.clear(unit)  # An order without Shift drops the queue.
 	return owned
 
 
@@ -915,11 +947,13 @@ func request_building_order(unit_names: PackedStringArray, building_name: String
 
 
 ## Runs on the server. Places a blueprint; the sender's selected workers
-## start building it. It costs its Prices unless DebugSettings.free_buildings
-## (the default for now); a player who can't pay gets nothing.
+## start building it (with `queued`, after their current orders: Shift
+## places several buildings in a row). It costs its Prices unless
+## DebugSettings.free_buildings (the default for now); a player who can't pay
+## gets nothing.
 @rpc("any_peer", "call_local", "reliable")
 func request_place(type_id: int, origin: Vector2i, unit_names: PackedStringArray, door_side := 0,
-		size := Vector2i.ZERO) -> void:
+		size := Vector2i.ZERO, queued := false) -> void:
 	if not multiplayer.is_server():
 		return
 	var sender := multiplayer.get_remote_sender_id()
@@ -933,8 +967,14 @@ func request_place(type_id: int, origin: Vector2i, unit_names: PackedStringArray
 		return
 	if not DebugSettings.free_buildings:
 		spend(sender, cost)
-	for unit in _owned_units(unit_names):
-		if unit is Worker:
+	if queued:
+		_queued_peer = sender  # Keeps their queues.
+	var owned := _owned_units(unit_names)
+	_queued_peer = 0
+	for unit in owned:
+		if unit is Worker and queued:
+			order_queue.add(unit, &"request_building_order", [building.name, building.centre()])
+		elif unit is Worker:
 			(unit as Worker).command_build(building)
 
 
