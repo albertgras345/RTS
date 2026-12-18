@@ -10,6 +10,8 @@ const WORKER_SCENE := preload("res://scenes/units/worker.tscn")
 const BARRACKS_SCENE := preload("res://scenes/buildings/barracks.tscn")
 const TROOP_SCENE := preload("res://scenes/units/unit.tscn")
 const STABLE_SCENE := preload("res://scenes/buildings/stable.tscn")
+const CHURCH_SCENE := preload("res://scenes/buildings/church.tscn")
+const FORGE_SCENE := preload("res://scenes/buildings/forge.tscn")
 const CAMP_SIZE := Vector2i(4, 4)
 const STORAGE_SIZE := Vector2i(6, 6)
 
@@ -32,6 +34,10 @@ const LIST := [
 		"loadouts": [[Equipment.Weapon.NONE, Equipment.Armor.NONE, Equipment.Shield.NONE]]},
 	# One horse every 8 s while it has fewer than 5 riderless horses.
 	{"name": "Stable", "scene": STABLE_SCENE, "size": Vector2i(6, 6), "accepts": -1},
+	# Placeholders with no function yet: research (church), metal refining
+	# and weapons (forge).
+	{"name": "Church", "scene": CHURCH_SCENE, "size": Vector2i(6, 6), "accepts": -1},
+	{"name": "Forge", "scene": FORGE_SCENE, "size": Vector2i(5, 5), "accepts": -1},
 ]
 
 
