@@ -91,6 +91,12 @@ var _delete_held := 0.0
 
 func _ready() -> void:
 	units.child_entered_tree.connect(_on_unit_added)
+	var groups := ControlGroups.new()
+	groups.name = "ControlGroups"
+	groups.units = units
+	groups.camera = camera
+	groups.group_selected.connect(func(_group: int) -> void: _set_selected_building(null))
+	add_child(groups)
 
 
 ## Checked every frame so the build menu also closes when the selected
