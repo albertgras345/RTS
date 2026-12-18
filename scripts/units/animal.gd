@@ -7,9 +7,10 @@ extends Unit
 ##   boar: grazes alone or in pairs and charges whoever hurts it.
 ##   wolf: hunts in packs and attacks people who enter its territory; the
 ##         pack fights together and a badly hurt wolf runs off.
-## Deer and boar leave a carcass (food, see Carcass) when
-## killed. Players hunt by attacking them like any enemy unit; troops only
-## pick a fight with them on their own when they are hostile (is_hostile).
+## Every animal leaves a carcass (food, see Carcass; a wolf's also gives
+## metal in a Tannery) when killed. Players hunt by attacking them like
+## any enemy unit; troops only pick a fight with them on their own when
+## they are hostile (is_hostile).
 ## Sprites: assets/sprites/units/<species>.png (cut from source/fauna.png).
 
 enum Species { DEER, BOAR, WOLF }
@@ -28,8 +29,9 @@ const BITE: Array = [[0.0, 0.0, 0.0], [0.0, 10.0, 0.0], [9.0, 0.0, 0.0]]
 const REACH: Array[float] = [0.0, 30.0, 30.0]
 const ATTACK_EVERY: Array[float] = [1.0, 1.2, 1.0]
 const SIZE: Array[float] = [13.0, 12.0, 11.0]
-## Food left in the carcass (0 = none).
-const FOOD: Array[int] = [100, 150, 0]
+## Food left in the carcass (0 = none). A wolf carcass is worth more in a
+## Tannery (food and metal) than butchered by hand.
+const FOOD: Array[int] = [100, 150, 60]
 
 ## Grazing: a new spot within WANDER_RADIUS of home every few seconds.
 const WANDER_RADIUS := 110.0

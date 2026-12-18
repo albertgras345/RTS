@@ -56,7 +56,8 @@ Buildings are **walled enclosures**, not solid blocks: a rectangle of wall block
 
 1. **Workers** gather from resource nodes (trees -> wood, rocks -> stone, berry bushes -> food, veins -> metal), carry up to 10 units at a time and drop them **inside** the nearest own camp **for that resource**: lumber camp (wood), quarry (stone), mine (metal), food gatherer (food). Players build them next to the resource clusters. Goods stay in the camp. *Implemented.*
 2. **Storage + cart.** *Implemented.* 2 s after a storage is finished, a **cart** appears in its centre. It loops on its own: it picks the own finished camp holding the most, loads up to 40, drives into the storage and unloads. Only then do the goods count as stock (top bar). Right-click a camp with the cart selected for a **priority pickup**, own or enemy (stealing). After delivering it, the cart goes back to its loop. To steal, the cart has to get inside, so the enemy door or a wall must be broken first. Carts have 150 hp, can't fight and can be destroyed. Right-click your storage to send the cart home; a plain move order is followed, then it resumes the loop.
-3. From the warehouse, goods go to **production buildings**: crafting, troop production, refining (e.g. metal ore -> iron). *Later.*
+3. **Tannery** (carcasses). *Implemented.* With an own tannery, the cart takes turns between camps and the nearest carcass within 900 px of the tannery that no other cart is fetching; it loads the whole carcass and drops it in the tannery's queue (5 carcasses). Right-click a carcass with the cart selected to haul that one. The tannery drains the front carcass by 2 every second: a deer or boar gives 2 food, a wolf 1 food + 1 metal. The output sits in the tannery like in a camp until a cart takes it to the storage. Butchering a carcass with workers stays the quick option (all food, no metal); the tannery is slow but hands-off. A removed or destroyed tannery drops its queued carcasses on the ground.
+4. From the warehouse, goods go to **production buildings**: crafting, troop production, refining (e.g. metal ore -> iron). *Later.*
 
 Carried goods are lost if a worker is given a different resource type. The HUD only counts what is in storage, never what sits in camps.
 
@@ -143,11 +144,11 @@ Realistic European wildlife, no fantasy beasts. Animals belong to nobody (`Anima
 |--------|----|-----------|------|-------|--------|--------------|
 | Deer | 35 | 60 / 185 | - | herd of 3-5 | Shy: runs from anyone within 130 px, and from whoever hits it | 100 |
 | Boar | 70 | 55 / 150 | 10 piercing, every 1.2 s | 1-2 | Defensive: charges whoever hurts it | 150 |
-| Wolf | 50 | 70 / 165 | 9 cutting, every 1.0 s | pack of 2-3 | Predator: attacks people within 150 px while in its territory (260 px round its den); the pack joins in; under 30% hp it runs | none |
+| Wolf | 50 | 70 / 165 | 9 cutting, every 1.0 s | pack of 2-3 | Predator: attacks people within 150 px while in its territory (260 px round its den); the pack joins in; under 30% hp it runs | 60 (in a tannery: 30 food + 30 metal) |
 
 - **Hunting**: right-click an animal to attack it, like an enemy unit. Bows suit deer, which outrun everything on foot. Troops never chase deer or boars on their own, but they do fight wolves (and any animal that is attacking) on sight. Workers can be ordered to attack too (3 damage).
 - **Leash**: a boar or wolf drops a chase once it or its target is more than 380 px from home, and walks back.
-- **Carcass**: a dead deer or boar leaves a carcass where it fell: a food resource workers gather like berries and take to a food gatherer. It doesn't rot: it stays until gathered.
+- **Carcass**: a dead animal leaves a carcass where it fell: a food resource workers gather like berries and take to a food gatherer, or that a cart hauls to a tannery (see Economy). It doesn't rot: it stays until gathered.
 - **Where they live** (`scripts/game/fauna.gd`): placed once by the server at match start, point-symmetric like the map. Deer herds by woods and berries, boars in the woods, both at least 16 cells from any base; wolf packs at least 22 cells out, so towards the middle. Per half map on 128 x 72: 3 deer herds, 2 boar groups, 1 wolf pack; bigger maps get more. None on the plain test map.
 - Animals don't block building placement; one standing where a building goes is moved out. They can't pass anyone's doors.
 - Debug menu (F1): spawn a deer herd, two boars or a wolf pack at the screen centre.

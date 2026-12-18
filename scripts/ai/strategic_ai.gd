@@ -155,7 +155,7 @@ func _next_to_build(own: Array[Building]) -> int:
 func _finished_camp_types(own: Array[Building]) -> Array[int]:
 	var out: Array[int] = []
 	for building in own:
-		if building is Camp and building.is_complete and (building as Camp).accepts != Camp.ANY:
+		if building is Camp and building.is_complete and (building as Camp).accepts >= 0:
 			out.append((building as Camp).accepts)
 	return out
 

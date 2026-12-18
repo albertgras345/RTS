@@ -87,6 +87,10 @@ static func describe(building: Building) -> String:
 		var camp := building as Camp
 		if camp.accepts >= 0:
 			lines.append("Takes: %s" % ResourceNode.TYPE_NAMES[camp.accepts])
+		if camp is Tannery:
+			var tannery := camp as Tannery
+			lines.append("Takes: carcasses brought by carts")
+			lines.append("Carcasses (%d / %d): %s" % [tannery.queued(), Tannery.QUEUE_SIZE, tannery.queue_text()])
 		lines.append("Stored: %s" % goods_text(camp.stored))
 	elif building is Storage:
 		var storage := building as Storage

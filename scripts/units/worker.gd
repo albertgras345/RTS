@@ -207,7 +207,7 @@ func _finish_building() -> void:
 	var camp := _site as Camp
 	_site = null
 	_job = Job.NONE
-	if camp == null or not camp.is_complete or camp.accepts == Camp.ANY:
+	if camp == null or not camp.is_complete or camp.accepts < 0:
 		return
 	if carried_amount > 0 and carried_type != camp.accepts:
 		carried_amount = 0
