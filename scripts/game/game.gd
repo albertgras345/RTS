@@ -173,7 +173,7 @@ func start_server() -> void:
 	for entry: Array in map.resources:
 		var node: ResourceNode = RESOURCE_SCENE.instantiate()
 		node.type = entry[0]
-		node.position = NavGrid.centre_of(entry[1])
+		node.position = GameMap.tile_centre(entry[1])
 		resources.add_child(node, true)
 	Network.player_joined.connect(_add_player)
 	Network.player_left.connect(defeat)
@@ -203,13 +203,13 @@ func _add_player(peer_id: int) -> void:
 	if peer_id > 1:
 		_receive_map.rpc_id(peer_id, map.id, map.size_id, map.map_seed)
 
-	# Troops and workers start in the middle of the base.
+	# Troops and workers start in the middle of the base. Their offsets are
+	# in map tiles (2 x 2 cells), so they don't stand on each other.
 	for loadout: Array in STARTING_TROOPS:
-		_spawn_unit(UNIT_SCENE, peer_id, team, NavGrid.centre_of(base + loadout[3]), loadout)
+		_spawn_unit(UNIT_SCENE, peer_id, team, _base_spot(base, loadout[3]), loadout)
 	for i in WORKERS_PER_PLAYER:
-		var cell := base + Vector2i(i - WORKERS_PER_PLAYER / 2, 1)
-		_spawn_unit(WORKER_SCENE, peer_id, team, NavGrid.centre_of(cell))
-	var king := _spawn_unit(KING_SCENE, peer_id, team, NavGrid.centre_of(base + KING_LOADOUT[3]), KING_LOADOUT)
+		_spawn_unit(WORKER_SCENE, peer_id, team, _base_spot(base, Vector2i(i - WORKERS_PER_PLAYER / 2, 1)))
+	var king := _spawn_unit(KING_SCENE, peer_id, team, _base_spot(base, KING_LOADOUT[3]), KING_LOADOUT)
 	king.tree_exiting.connect(_on_king_exiting.bind(king))
 	_send_stock(peer_id)
 
@@ -380,7 +380,7 @@ func _clear_local_selection() -> void:
 func _load_map(map_id: int, size_id: int, seed_value: int) -> void:
 	map = GameMap.generate(map_id, seed_value, size_id)
 	var nav := $NavGrid as NavGrid
-	nav.set_map_size(map.size)
+	nav.set_map_size(map.cells())
 	for cell in map.blocked_cells():
 		nav.set_block(cell, NavGrid.Block.WALL, 0)
 	$Ground.set("map", map)
@@ -393,9 +393,14 @@ func _receive_map(map_id: int, size_id: int, seed_value: int) -> void:
 	_load_map(map_id, size_id, seed_value)
 
 
-## Base centre of a team slot (more players than bases share them).
+## Base centre cell of a team slot (more players than bases share them).
 func _spawn_cell(team: int) -> Vector2i:
-	return map.spawns[team % map.spawns.size()]
+	return map.spawn_cell(team % map.spawns.size())
+
+
+## World position `tiles` map tiles away from base cell `base`.
+func _base_spot(base: Vector2i, tiles: Vector2i) -> Vector2:
+	return NavGrid.centre_of(base + tiles * GameMap.TILE_CELLS)
 
 
 func _free_team() -> int:

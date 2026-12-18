@@ -55,10 +55,10 @@ func _process(delta: float) -> bool:
 		0:
 			_check(BuildingTypes.LIST[HOUSE_ID]["name"] == "House", "house id moved")
 			_check(BuildingTypes.LIST[STABLE_ID]["name"] == "Stable", "stable id moved")
-			_house = _place(HOUSE_ID, Vector2i(30, 20)) as House
-			_storage = _place(STORAGE_ID, Vector2i(36, 20)) as Storage
-			_stable = _place(STABLE_ID, Vector2i(30, 27)) as Stable
-			_camp = _place(LUMBER_ID, Vector2i(38, 28)) as Camp
+			_house = _place(HOUSE_ID, Vector2i(60, 40)) as House
+			_storage = _place(STORAGE_ID, Vector2i(72, 40)) as Storage
+			_stable = _place(STABLE_ID, Vector2i(60, 54)) as Stable
+			_camp = _place(LUMBER_ID, Vector2i(76, 56)) as Camp
 			if not (_house and _storage and _stable and _camp):
 				return _finish()
 			var text := BuildingPanel.describe(_house)

@@ -16,6 +16,10 @@ extends RefCounted
 ## reach the others; a map that fails is drawn again (same seed, next
 ## attempt, so it is still the same on every peer).
 
+## A map works in tiles of TILE_CELLS x TILE_CELLS nav cells (24 px), so
+## terrain, spawns and resources below are in tiles. The game converts with
+## cells(), spawn_cell(), tile_centre() and the *_cell functions.
+##
 ## OPEN is not offered in the lobby: flat grass with the old fixed bases,
 ## used by the headless tests that start a match.
 enum Id { RIVERLANDS, HIGHLANDS, OPEN }
@@ -29,10 +33,13 @@ const DESCRIPTIONS: Array[String] = [
 	"A river splits the map; cross at the fords. Woods and berries.",
 	"Rocky ridges and passes; a walled plateau with rich stone and metal in the middle.",
 ]
-## Map sizes: small is 128 x 72 cells, medium 2x and large 3x as wide and tall.
+## Nav cells per side of a map tile.
+const TILE_CELLS := 2
+## Map sizes, all square: small is 96 x 96 tiles (2304 x 2304 px), medium
+## 2x and large 3x as wide and tall.
 enum Size { SMALL, MEDIUM, LARGE }
 const SIZE_NAMES: Array[String] = ["Small", "Medium", "Large"]
-const SMALL_SIZE := Vector2i(128, 72)
+const SMALL_SIZE := Vector2i(96, 96)
 ## Resource clusters around each base, in cells from the base centre:
 ## [type, nodes]. Each cluster is nudged by up to JITTER cells per map.
 const BASE_LAYOUT := [
@@ -45,6 +52,8 @@ const JITTER := 1
 ## Cells around each spawn (square radius) kept free of obstacles and of
 ## neutral resources.
 const BASE_CLEAR := 12
+## Tiles a base keeps from the map's side, so its clusters fit.
+const EDGE_MARGIN := 15
 const MAX_ATTEMPTS := 20
 const DIRS: Array[Vector2i] = [Vector2i.RIGHT, Vector2i.DOWN, Vector2i.LEFT, Vector2i.UP]
 const DIRS8: Array[Vector2i] = [
@@ -55,7 +64,7 @@ const DIRS8: Array[Vector2i] = [
 var id := Id.RIVERLANDS
 var map_seed := 0
 var size_id := Size.SMALL
-## Map size in cells.
+## Map size in tiles.
 var size := SMALL_SIZE
 ## How many times wider than a small map (1, 2 or 3): templates scale by it.
 var scale := 1
@@ -95,6 +104,27 @@ static func display_name(map_id: int) -> String:
 	return NAMES[map_id] if map_id >= 0 and map_id < NAMES.size() else "Open"
 
 
+## World position of the centre of tile `tile`.
+static func tile_centre(tile: Vector2i) -> Vector2:
+	return (Vector2(tile) + Vector2(0.5, 0.5)) * NavGrid.CELL * TILE_CELLS
+
+
+## Map size in nav cells.
+func cells() -> Vector2i:
+	return size * TILE_CELLS
+
+
+## Base centre `index` as a nav cell.
+func spawn_cell(index: int) -> Vector2i:
+	return spawns[index] * TILE_CELLS + Vector2i.ONE
+
+
+## Water or rock under nav cell `cell`.
+func is_cell_blocked(cell: Vector2i) -> bool:
+	return is_blocked(Vector2i(floori(cell.x / float(TILE_CELLS)), floori(cell.y / float(TILE_CELLS))))
+
+
+## Size in tiles of map size `map_size` (Size).
 static func size_of(map_size: int) -> Vector2i:
 	return SMALL_SIZE * (clampi(map_size, 0, Size.LARGE) + 1)
 
@@ -119,20 +149,24 @@ func is_blocked(cell: Vector2i) -> bool:
 	return kind == Terrain.WATER or kind == Terrain.ROCK
 
 
+## Any water or rock in `rect` (nav cells).
 func is_area_blocked(rect: Rect2i) -> bool:
 	for x in range(rect.position.x, rect.end.x):
 		for y in range(rect.position.y, rect.end.y):
-			if is_blocked(Vector2i(x, y)):
+			if is_cell_blocked(Vector2i(x, y)):
 				return true
 	return false
 
 
+## Every nav cell under water or rock.
 func blocked_cells() -> Array[Vector2i]:
 	var out: Array[Vector2i] = []
 	for y in size.y:
 		for x in size.x:
 			if is_blocked(Vector2i(x, y)):
-				out.append(Vector2i(x, y))
+				for dy in TILE_CELLS:
+					for dx in TILE_CELLS:
+						out.append(Vector2i(x, y) * TILE_CELLS + Vector2i(dx, dy))
 	return out
 
 
@@ -399,8 +433,9 @@ func _open() -> void:
 func _riverlands(obstacles: bool) -> void:
 	var k := scale
 	var half := size.y / 2
-	_add_spawn_pair(Vector2i(size.x / 8, half / 2))
-	_add_spawn_pair(Vector2i(size.x - 1 - size.x / 8, half / 2))
+	var edge := maxi(size.x / 8, EDGE_MARGIN)
+	_add_spawn_pair(Vector2i(edge, half / 2))
+	_add_spawn_pair(Vector2i(size.x - 1 - edge, half / 2))
 	_patches(Terrain.DIRT, 3 * k * k)
 	if obstacles:
 		_river()
@@ -463,7 +498,7 @@ func _highlands(obstacles: bool) -> void:
 	var k := scale
 	var half := size.y / 2
 	_add_spawn_pair(Vector2i(size.x * 5 / 16, half * 7 / 18))
-	_add_spawn_pair(Vector2i(size.x - 1 - size.x / 7, half / 2))
+	_add_spawn_pair(Vector2i(size.x - 1 - maxi(size.x / 7, EDGE_MARGIN), half / 2))
 	_patches(Terrain.DIRT, 6 * k * k)
 	_patches(Terrain.DARK_GRASS, 3 * k * k)
 	if obstacles:

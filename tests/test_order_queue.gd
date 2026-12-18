@@ -55,8 +55,8 @@ func _process(delta: float) -> bool:
 	_time += delta  # Scaled game time.
 	match _phase:
 		0:  # Queue two moves.
-			_first = NavGrid.centre_of(Vector2i(14, 18))
-			_second = NavGrid.centre_of(Vector2i(20, 18))
+			_first = NavGrid.centre_of(Vector2i(28, 36))
+			_second = NavGrid.centre_of(Vector2i(40, 36))
 			_game._send_order(&"request_move", _names, [_first], true)
 			_game._send_order(&"request_move", _names, [_second], true)
 			_check(_queue.queued_count(_worker) == 1, "first move starts, second waits")
@@ -79,9 +79,9 @@ func _process(delta: float) -> bool:
 		3:
 			if _time - _mark > 3.0:
 				_check(_worker.position.distance_to(_first) > 60.0, "cleared queue is not carried out")
-				_game.request_place(HOUSE_ID, Vector2i(30, 20), _names, 0, Vector2i.ZERO, true)
+				_game.request_place(HOUSE_ID, Vector2i(60, 40), _names, 0, Vector2i.ZERO, true)
 				_houses.append(_last_building())
-				_game.request_place(HOUSE_ID, Vector2i(36, 20), _names, 0, Vector2i.ZERO, true)
+				_game.request_place(HOUSE_ID, Vector2i(72, 40), _names, 0, Vector2i.ZERO, true)
 				_houses.append(_last_building())
 				_check(_houses[0] != _houses[1], "two houses placed")
 				_check(_worker.building_site() == _houses[0], "worker starts the first house")

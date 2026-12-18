@@ -44,7 +44,7 @@ func _check_map(map_id: int, seed_value: int, size_id: int) -> void:
 	var map := GameMap.generate(map_id, seed_value, size_id)
 	var again := GameMap.generate(map_id, seed_value, size_id)
 	var area := map.scale * map.scale
-	_check(map.size == Vector2i(128, 72) * (size_id + 1), label + ": size")
+	_check(map.size == Vector2i(96, 96) * (size_id + 1), label + ": size")
 	_check(map.terrain == again.terrain, label + ": same seed, same terrain")
 	_check(str(map.resources) == str(again.resources), label + ": same seed, same resources")
 	_check(map.spawns == again.spawns, label + ": same seed, same spawns")

@@ -26,24 +26,23 @@ func _initialize() -> void:
 
 	_camp = CAMP_SCENE.instantiate()
 	_camp.owner_peer = 1
-	_camp.size_cells = Vector2i(6, 5)
-	_camp.position = Vector2(Vector2i(5, 5)) * NavGrid.CELL
+	_camp.size_cells = Vector2i(12, 10)
+	_camp.position = Vector2(Vector2i(10, 10)) * NavGrid.CELL
 	world.add_child(_camp, true)
 	_inside = _camp.centre()
 
 
 ## Path checks run on the first frame, once every node has had _ready().
 func _check_paths() -> void:
-	var outside := NavGrid.centre_of(Vector2i(8, 1))  # above the camp
-	var door_cell := _camp.blocks()[_camp.door_index()]
+	var outside := NavGrid.centre_of(Vector2i(16, 2))  # above the camp
+	var door_cells := _camp.block_cells(_camp.door_index())
 
 	# Owner: reaches the inside, through the door.
 	var own_path := _nav.find_path(1, outside, _inside)
 	_check(not own_path.is_empty() and own_path[-1] == _inside, "owner should reach the inside")
-	_check(_path_has_cell(own_path, door_cell), "owner's path should use the door")
+	_check(_path_has_cell(own_path, door_cells), "owner's path should use the door")
 	for p in own_path:
-		var cell := NavGrid.cell_of(p)
-		var idx := _camp.blocks().find(cell)
+		var idx := _camp.block_at(p)
 		_check(idx == -1 or idx == _camp.door_index(), "owner's path crosses a wall")
 
 	# Enemy: can't get in while everything stands.
@@ -54,7 +53,7 @@ func _check_paths() -> void:
 	# Enemy soldier breaks the door.
 	_soldier = UNIT_SCENE.instantiate()
 	_soldier.owner_peer = 2
-	_soldier.position = NavGrid.centre_of(Vector2i(8, 13))  # below the door
+	_soldier.position = NavGrid.centre_of(Vector2i(16, 26))  # below the door
 	_camp.get_parent().add_child(_soldier, true)
 	_soldier.command_attack_block(_camp, _camp.door_index())
 
@@ -79,9 +78,9 @@ func _process(_delta: float) -> bool:
 	return true
 
 
-func _path_has_cell(path: PackedVector2Array, cell: Vector2i) -> bool:
+func _path_has_cell(path: PackedVector2Array, cells: Array[Vector2i]) -> bool:
 	for p in path:
-		if NavGrid.cell_of(p) == cell:
+		if NavGrid.cell_of(p) in cells:
 			return true
 	return false
 
