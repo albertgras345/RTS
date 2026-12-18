@@ -33,6 +33,12 @@ func _ready() -> void:
 	game.pop_changed.connect(hud.show_pop)
 	hud.build_requested.connect(game.start_placing)
 	game.worker_selected_changed.connect(hud.set_build_menu_visible)
+	var wall_menu := WallMenu.new()
+	wall_menu.name = "WallMenu"
+	wall_menu.selection = game.selected_building
+	wall_menu.keeps = game.keeps
+	wall_menu.door_requested.connect(game.add_keep_door)
+	add_child(wall_menu)
 	Network.joined_server.connect(_on_joined)
 	Network.connection_failed.connect(func() -> void: lobby.set_status("Could not connect."))
 	Network.server_closed.connect(_back_to_lobby)

@@ -22,6 +22,7 @@ Realistic medieval. No magic or fantasy creatures. Placeholder art is drawn in c
 | Stable | 120 | 40 | 50 | |
 | Church | 150 | 120 | | |
 | Forge | 80 | 60 | | 30 |
+| Stone wall | | 40 | | |
 
 ## Debug menu (F1)
 
@@ -41,6 +42,13 @@ Buildings are **walled enclosures**, not solid blocks: a rectangle of wall block
 - Every block has its own hp: wall 300, door 120. Any unit can attack an enemy block (right-click it). A broken block is rubble that anyone can walk through.
 - Once inside, enemies can kill whoever is in there and (with a cart, next PR) take whatever is stored.
 - Units path around walls on a 24 px grid (`NavGrid`, AStarGrid2D per player because doors are per-owner).
+
+## Stone walls and keeps
+
+- **Stone wall** (build menu): press where it starts and drag; it runs straight along the longer axis, 2 cells thick, 2 to 24 long. Blocks have 600 hp (building walls: 300). Workers build each 2-cell cross-section as one, from whichever side they stand on.
+- Your stone walls may touch each other (other buildings still need a free cell). A drag that starts or ends on one of your walls is shortened to join it.
+- **Keep**: when your finished stone walls close an area (at least 4 cells inside), it becomes a keep, labelled "Keep". Any building can be built inside. It stays a keep while breached; removing a wall opens it.
+- **Keep door**: click a wall of a keep, then "Door" in the menu at the bottom. The 2 cross-sections around where you clicked become a door (2 cells wide, so troops get through quickly): your units pass, enemies must break it. Door blocks have 300 hp. A wall can have several doors.
 
 ## Economy (logistics chain)
 

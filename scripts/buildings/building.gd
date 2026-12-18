@@ -303,7 +303,7 @@ func _sync_nav(old: PackedByteArray) -> void:
 			continue
 		var kind := NavGrid.Block.OPEN
 		if up:
-			kind = NavGrid.Block.DOOR if i == _door_index else NavGrid.Block.WALL
+			kind = NavGrid.Block.DOOR if is_door(i) else NavGrid.Block.WALL
 		nav.set_block(_blocks[i], kind, owner_peer)
 
 

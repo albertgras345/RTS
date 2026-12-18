@@ -17,6 +17,7 @@ const BUILDINGS := {
 	"Stable": [120, 40, 50, 0],
 	"Church": [150, 120, 0, 0],
 	"Forge": [80, 60, 0, 30],
+	"Stone wall": [0, 40, 0, 0],
 }
 
 
