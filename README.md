@@ -46,5 +46,7 @@ The current build is a networked prototype. Each player starts with 8 workers an
 | Left click one of your buildings | Select it |
 | C (building selected, unfinished) | Cancel it, even half built |
 | Hold Delete for 1 s (building selected, finished) | Demolish it (goods inside drop on the ground; units it made stay) |
+| Ctrl+1-9 | Save the selected units as a control group |
+| 1-9 (Shift+1-9 adds) | Select that control group; press twice quickly to centre the camera on it |
 | WASD / arrows | Pan camera |
 | Mouse wheel | Zoom |

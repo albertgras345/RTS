@@ -6,7 +6,7 @@ extends VBoxContainer
 signal build_requested(type_id: int)
 
 ## Hotkeys for the build buttons, in BuildingTypes.LIST order.
-const HOTKEYS: Array[Key] = [KEY_Z, KEY_X, KEY_C, KEY_V, KEY_B, KEY_N, KEY_M, KEY_COMMA]
+const HOTKEYS: Array[Key] = [KEY_Z, KEY_X, KEY_C, KEY_V, KEY_B, KEY_N, KEY_M, KEY_COMMA, KEY_PERIOD, KEY_SLASH]
 const COLUMNS := 4
 
 @onready var buttons: GridContainer = %Buttons
@@ -35,7 +35,8 @@ func _make_button(id: int) -> Button:
 	button.focus_mode = Control.FOCUS_NONE
 	button.custom_minimum_size = Vector2(100, 40)
 	button.text = entry["name"]
-	button.tooltip_text = "%s (%dx%d)  [%s]" % [entry["name"], size.x, size.y, hotkey_name(id)]
+	button.tooltip_text = "%s (%dx%d)  [%s]\nCost: %s" % [entry["name"], size.x, size.y,
+		hotkey_name(id), Prices.text(Prices.of_building(id))]
 	button.add_theme_font_size_override("font_size", 13)
 	for state in ["font_color", "font_hover_color", "font_pressed_color"]:
 		button.add_theme_color_override(state, UiStyle.TEXT_COLOUR)
