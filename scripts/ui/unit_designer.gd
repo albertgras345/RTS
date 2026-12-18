@@ -12,7 +12,12 @@ extends CanvasLayer
 ## Nothing is saved until Save. No mount slot: horses come from a stable and
 ## any troop that can ride mounts one in the match.
 ##
-## Local only: designs live in a file on this computer (UnitPreset.SAVE_PATH).
+## Your king sits fixed at the top of the left column. His gear is the same
+## for every player (Game.KING_LOADOUT); here you choose only how he looks
+## (KingLook: crown, its metal, cape, name), which everyone sees in a match.
+##
+## Local only: designs and the king's look live in files on this computer
+## (UnitPreset.SAVE_PATH, KingLook.SAVE_PATH).
 
 signal closed
 
@@ -26,10 +31,16 @@ const GOOD_COLOUR := Color("b8e08a")
 const MAIN := "main"
 const OFF := "off"
 const ARMOR := "armor"
-const SLOT_TITLES := {MAIN: "Main hand", OFF: "Off hand", ARMOR: "Armour"}
+const CROWN := "crown"
+const METAL := "metal"
+const CAPE := "cape"
+const SLOT_TITLES := {MAIN: "Main hand", OFF: "Off hand", ARMOR: "Armour", CROWN: "Crown", METAL: "Metal", CAPE: "Cape"}
+const KING_SLOTS: Array[String] = [CROWN, METAL, CAPE]
+const BADGE_SIZE := Vector2(40, 34)
 
 ## Where designs are saved. Tests point it elsewhere before adding the node.
 var save_path := UnitPreset.SAVE_PATH
+var king_path := KingLook.SAVE_PATH
 
 var _built_ins: Array[UnitPreset] = []
 var _saved: Array[UnitPreset] = []
@@ -39,11 +50,18 @@ var _editing: UnitPreset
 ## of a built-in.
 var _editing_saved := -1
 var _dirty := false
+## The king's saved look, and the copy being edited.
+var _king: KingLook
+var _king_edit: KingLook
+## True while the king, not a design, is in the editor.
+var editing_king := false
 ## Run after the player agrees to drop unsaved changes.
 var _after_discard := Callable()
 ## The slot whose item bar is open ("" when closed).
 var open_slot := ""
 
+var king_button: Button
+var _king_badge: CosmeticIcon
 var design_list: ItemList
 var name_edit: LineEdit
 var notes_edit: TextEdit
@@ -51,6 +69,9 @@ var notes_count: Label
 var preview: TroopPreview
 var slot_buttons: Dictionary[String, Button] = {}
 var _slot_captions: Dictionary[String, Label] = {}
+var _slot_badges: Dictionary[String, CosmeticIcon] = {}
+var _design_slots: Control
+var _king_slots: Control
 var item_bar: PanelContainer
 var item_bar_title: Label
 var item_buttons: HBoxContainer
@@ -65,21 +86,55 @@ var delete_dialog: ConfirmationDialog
 var discard_dialog: ConfirmationDialog
 
 
-## The troop, drawn as big as fits by the same code a match uses.
+## The troop (or the king), drawn as big as fits by the same code a match uses.
 class TroopPreview extends Control:
 	var weapon := Equipment.Weapon.NONE
 	var armor := Equipment.Armor.NONE
 	var shield := Equipment.Shield.NONE
+	## Set when showing the king instead of a design.
+	var king: KingLook = null
 
 	func _draw() -> void:
 		draw_style_box(UiStyle.block_style(Color("1a1510")), Rect2(Vector2.ZERO, size))
 		var zoom := minf(size.x, size.y) / (Unit.RADIUS * 4.5)
-		Unit.draw_troop(self, size / 2.0, zoom, weapon, armor, shield, Unit.TEAM_COLOURS[0])
+		if king:
+			King.draw_king(self, size / 2.0 + Vector2(0, Unit.RADIUS * 0.3) * zoom, zoom, king, Unit.TEAM_COLOURS[0])
+		else:
+			Unit.draw_troop(self, size / 2.0, zoom, weapon, armor, shield, Unit.TEAM_COLOURS[0])
+
+
+## A small drawing of one king cosmetic (on slot and item buttons, which have
+## no texture for them). `look` gives the rest: metal icons show the chosen
+## crown, crown icons the chosen metal.
+class CosmeticIcon extends Control:
+	var slot := ""
+	var item := 0
+	var look := KingLook.new()
+
+	func _init() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	func _draw() -> void:
+		var zoom := size.y / 14.0
+		var centre := size / 2.0
+		match slot:
+			UnitDesigner.CROWN:
+				KingLook.draw_crown(self, centre + Vector2(0, 1) * zoom, zoom, item, look.metal)
+			UnitDesigner.METAL:
+				KingLook.draw_crown(self, centre + Vector2(0, 1) * zoom, zoom, look.crown, item)
+			UnitDesigner.CAPE:
+				if item == KingLook.Cape.NONE:
+					var r := size.y * 0.3
+					draw_arc(centre, r, 0.0, TAU, 24, Color(UiStyle.TEXT_COLOUR, 0.4), 2.0)
+					draw_line(centre + Vector2(-r, r) * 0.7, centre + Vector2(r, -r) * 0.7, Color(UiStyle.TEXT_COLOUR, 0.4), 2.0)
+				else:
+					KingLook.draw_cape(self, centre + Vector2(0, -3) * zoom * 0.8, zoom * 0.8, 9.0, item)
 
 
 func _ready() -> void:
 	layer = 20
 	_build()
+	_king = KingLook.load_saved(king_path)
 	_built_ins = UnitPreset.built_ins()
 	_saved = UnitPreset.load_saved(save_path)
 	_fill_list()
@@ -90,6 +145,7 @@ func _ready() -> void:
 ## Called when the screen is shown again: reload from disk.
 func reopen() -> void:
 	_saved = UnitPreset.load_saved(save_path)
+	_king = KingLook.load_saved(king_path)
 	_fill_list()
 	_open(_built_ins[0], -1)
 	design_list.select(0)
@@ -163,6 +219,23 @@ func _build_list_panel() -> Control:
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 8)
 	panel.add_child(box)
+	box.add_child(UiStyle.label("Your king", 18))
+	king_button = Button.new()
+	king_button.toggle_mode = true
+	king_button.custom_minimum_size = Vector2(0, 52)
+	king_button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	king_button.icon = _blank_icon()
+	king_button.tooltip_text = "Your king: choose how he looks. Lose him and you lose the match."
+	king_button.pressed.connect(func() -> void:
+		king_button.set_pressed_no_signal(editing_king)  # Until any discard is agreed.
+		if not editing_king:
+			_ask_discard(_open_king))
+	_king_badge = CosmeticIcon.new()
+	_king_badge.slot = CROWN
+	_king_badge.position = Vector2(8, (52 - BADGE_SIZE.y) / 2.0)
+	_king_badge.size = BADGE_SIZE
+	king_button.add_child(_king_badge)
+	box.add_child(king_button)
 	box.add_child(UiStyle.label("Designs", 18))
 	design_list = ItemList.new()
 	design_list.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -194,7 +267,10 @@ func _build_editor_panel() -> Control:
 	name_edit.placeholder_text = "Name, e.g. Heavy maceman"
 	name_edit.add_theme_font_size_override("font_size", 18)
 	name_edit.text_changed.connect(func(text: String) -> void:
-		_editing.preset_name = text
+		if editing_king:
+			_king_edit.king_name = text
+		else:
+			_editing.preset_name = text
 		_changed())
 	box.add_child(name_edit)
 	notes_edit = TextEdit.new()
@@ -213,9 +289,18 @@ func _build_editor_panel() -> Control:
 	preview.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	box.add_child(preview)
 
-	# Slots: the two hands side by side, then armour.
+	# Slots: the two hands side by side, then armour. The king's are his looks.
 	var centre := CenterContainer.new()
 	box.add_child(centre)
+	_design_slots = centre
+	_king_slots = CenterContainer.new()
+	_king_slots.hide()
+	box.add_child(_king_slots)
+	var looks := HBoxContainer.new()
+	looks.add_theme_constant_override("separation", 24)
+	_king_slots.add_child(looks)
+	for key in KING_SLOTS:
+		looks.add_child(_slot(key))
 	var slots := HBoxContainer.new()
 	slots.add_theme_constant_override("separation", 24)
 	centre.add_child(slots)
@@ -258,6 +343,8 @@ func _slot(key: String) -> Control:
 	button.toggle_mode = true
 	button.pressed.connect(_toggle_slot.bind(key))
 	column.add_child(button)
+	if key in KING_SLOTS:
+		_slot_badges[key] = _add_badge(button, key, SLOT_SIZE)
 	var caption := UiStyle.label(SLOT_TITLES[key], 12, 0.7)
 	caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	column.add_child(caption)
@@ -297,6 +384,24 @@ func _item_button(min_size: Vector2) -> Button:
 	button.add_theme_font_size_override("font_size", 12)
 	button.clip_text = true
 	return button
+
+
+## A transparent icon that keeps room for a CosmeticIcon drawn over it.
+static func _blank_icon() -> Texture2D:
+	var image := Image.create_empty(int(BADGE_SIZE.x), int(BADGE_SIZE.y), false, Image.FORMAT_RGBA8)
+	return ImageTexture.create_from_image(image)
+
+
+## Puts a cosmetic drawing where `button`'s icon goes (top, centred).
+func _add_badge(button: Button, slot: String, button_size: Vector2) -> CosmeticIcon:
+	button.icon = _blank_icon()
+	var badge := CosmeticIcon.new()
+	badge.slot = slot
+	badge.size = BADGE_SIZE
+	badge.position = Vector2((button_size.x - BADGE_SIZE.x) / 2.0, 4)
+	button.add_child(badge)
+	button.resized.connect(func() -> void: badge.position.x = (button.size.x - BADGE_SIZE.x) / 2.0)
+	return badge
 
 
 func _panel(min_size: Vector2) -> PanelContainer:
@@ -393,6 +498,12 @@ static func _items_of(slot: String) -> Array:
 			return Equipment.Weapon.values()
 		OFF:
 			return Equipment.Shield.values()
+		CROWN:
+			return KingLook.Crown.values()
+		METAL:
+			return KingLook.Metal.values()
+		CAPE:
+			return KingLook.Cape.values()
 	return Equipment.Armor.values()
 
 
@@ -402,6 +513,12 @@ static func _item_name(slot: String, item: int) -> String:
 			return "Fists" if item == Equipment.Weapon.NONE else Equipment.WEAPON_NAMES[item]
 		OFF:
 			return "Nothing" if item == Equipment.Shield.NONE else Equipment.SHIELD_NAMES[item]
+		CROWN:
+			return KingLook.CROWN_NAMES[item]
+		METAL:
+			return KingLook.METAL_NAMES[item]
+		CAPE:
+			return KingLook.CAPE_NAMES[item]
 	return "No armour" if item == Equipment.Armor.NONE else Equipment.ARMOR_NAMES[item]
 
 
@@ -411,7 +528,9 @@ static func _item_tier(slot: String, item: int) -> int:
 			return Equipment.tier_of_weapon(item as Equipment.Weapon)
 		OFF:
 			return Equipment.tier_of_shield(item as Equipment.Shield)
-	return Equipment.tier(item as Equipment.Armor)
+		ARMOR:
+			return Equipment.tier(item as Equipment.Armor)
+	return 0  # Looks need nothing.
 
 
 ## The item's icon, or null when there's none (empty slot).
@@ -433,6 +552,12 @@ func _item_of(slot: String) -> int:
 			return _editing.weapon
 		OFF:
 			return _editing.shield
+		CROWN:
+			return _king_edit.crown
+		METAL:
+			return _king_edit.metal
+		CAPE:
+			return _king_edit.cape
 	return _editing.armor
 
 
@@ -469,6 +594,9 @@ func _fill_item_bar() -> void:
 		button.toggle_mode = true
 		button.set_meta("item", item)
 		button.pressed.connect(_pick.bind(open_slot, item))
+		if open_slot in KING_SLOTS:
+			var badge := _add_badge(button, open_slot, ITEM_SIZE)
+			badge.item = item
 		item_buttons.add_child(button)
 	_refresh_item_bar()
 
@@ -477,6 +605,10 @@ func _refresh_item_bar() -> void:
 	var two_handed := Equipment.hands(_editing.weapon) == 2
 	for button: Button in item_buttons.get_children():
 		var item: int = button.get_meta("item")
+		for badge in button.get_children():
+			if badge is CosmeticIcon:
+				badge.look = _king_edit
+				badge.queue_redraw()
 		button.set_pressed_no_signal(item == _item_of(open_slot))
 		button.disabled = open_slot == OFF and two_handed and item != Equipment.Shield.NONE
 		if button.disabled:
@@ -495,15 +627,30 @@ func _pick(slot: String, item: int) -> void:
 			_editing.shield = item as Equipment.Shield
 		ARMOR:
 			_editing.armor = item as Equipment.Armor
+		CROWN:
+			_king_edit.crown = item as KingLook.Crown
+		METAL:
+			_king_edit.metal = item as KingLook.Metal
+		CAPE:
+			_king_edit.cape = item as KingLook.Cape
 	_changed()
 
 
 func _refresh_slots() -> void:
+	_design_slots.visible = not editing_king
+	_king_slots.visible = editing_king
 	var two_handed := Equipment.hands(_editing.weapon) == 2
 	for slot: String in slot_buttons:
+		if (slot in KING_SLOTS) != editing_king:
+			continue
 		var button := slot_buttons[slot]
+		if _slot_badges.has(slot):
+			_slot_badges[slot].item = _item_of(slot)
+			_slot_badges[slot].look = _king_edit
+			_slot_badges[slot].queue_redraw()
 		var item := _item_of(slot)
-		button.icon = _icon(slot, item)
+		if not _slot_badges.has(slot):
+			button.icon = _icon(slot, item)
 		button.text = _item_name(slot, item)
 		button.tooltip_text = "%s: %s. Click to change." % [SLOT_TITLES[slot], _tooltip(slot, item)]
 		button.set_pressed_no_signal(slot == open_slot)
@@ -523,10 +670,39 @@ func _open(preset: UnitPreset, saved_index: int) -> void:
 	_editing.built_in = false
 	_editing_saved = saved_index
 	_dirty = false
+	_set_king_mode(false)
 	name_edit.text = _editing.preset_name
 	notes_edit.text = _editing.notes
 	_refresh()
 	delete_button.disabled = saved_index < 0
+
+
+## Shows the king (his looks) in the editor instead of a design.
+func _open_king() -> void:
+	_king_edit = _king.copy()
+	_editing_saved = -1
+	_dirty = false
+	_set_king_mode(true)
+	design_list.deselect_all()
+	name_edit.text = _king_edit.king_name
+	status_label.text = ""
+	_refresh()
+
+
+func _set_king_mode(on: bool) -> void:
+	if _king_edit == null:
+		_king_edit = _king.copy() if _king else KingLook.new()
+	if editing_king != on:
+		open_slot = ""
+		_fill_item_bar()
+	editing_king = on
+	king_button.set_pressed_no_signal(on)
+	notes_edit.visible = not on
+	notes_count.visible = not on
+	copy_button.disabled = on
+	delete_button.disabled = true
+	name_edit.max_length = KingLook.MAX_NAME_LENGTH if on else UnitPreset.MAX_NAME_LENGTH
+	name_edit.placeholder_text = "King's name (optional), e.g. Alfonso the Bold" if on else "Name, e.g. Heavy maceman"
 
 
 func _new_design() -> void:
@@ -564,6 +740,8 @@ func _changed() -> void:
 ## Why the design can't be saved as it is: its own problems, and names
 ## already taken.
 func save_problems() -> PackedStringArray:
+	if editing_king:
+		return PackedStringArray()  # Every look is fine; the name is optional.
 	var out := _editing.problems()
 	var wanted := _editing.preset_name.strip_edges().to_lower()
 	for preset in _built_ins:
@@ -576,6 +754,13 @@ func save_problems() -> PackedStringArray:
 
 
 func _refresh() -> void:
+	var shown := _king_edit if editing_king else _king
+	if shown:
+		king_button.text = "        " + (shown.king_name if not shown.king_name.is_empty() else "King")
+		_king_badge.item = shown.crown
+		_king_badge.look = shown
+		_king_badge.queue_redraw()
+	preview.king = _king_edit if editing_king else null
 	preview.weapon = _editing.weapon
 	preview.armor = _editing.armor
 	preview.shield = _editing.shield
@@ -596,9 +781,18 @@ func _fill_stats() -> void:
 	for child in stats_box.get_children():
 		child.free()
 	var p := _editing
-	var tier := p.required_tier()
-	stats_box.add_child(UiStyle.label("Needs: " + ("Tier %d" % tier if tier > 0 else "nothing (a bare recruit)"), 15))
 	var lines: PackedStringArray = []
+	if editing_king:
+		p = UnitPreset.make("King", King.WEAPON, King.ARMOR, King.SHIELD)
+		stats_box.add_child(UiStyle.label("Your king", 15))
+		lines.append("If he dies, you lose the match.")
+		lines.append("Gear, the same for every king: %s, %s, %s" % [Equipment.WEAPON_NAMES[King.WEAPON],
+				Equipment.SHIELD_NAMES[King.SHIELD], Equipment.ARMOR_NAMES[King.ARMOR]])
+		lines.append("Health: %d" % King.KING_HP)
+		lines.append("His looks change nothing in a fight.")
+	else:
+		var tier := p.required_tier()
+		stats_box.add_child(UiStyle.label("Needs: " + ("Tier %d" % tier if tier > 0 else "nothing (a bare recruit)"), 15))
 	var by_type := Equipment.damage_by_type(p.weapon)
 	var hits: PackedStringArray = []
 	for type: Equipment.DamageType in Equipment.DamageType.values():
@@ -621,7 +815,9 @@ func _fill_stats() -> void:
 		lines.append("Shield: blocks %d%% of hits from the front" % roundi(Equipment.BLOCK_CHANCE * 100.0))
 	lines.append("Weight carried: %s" % _num(p.weight()))
 	lines.append("Speed: %d" % roundi(p.speed()))
-	if p.can_ride():
+	if editing_king:
+		pass  # Kings don't ride (yet).
+	elif p.can_ride():
 		lines.append("Can ride a horse: speed %d" % roundi(p.riding_speed()))
 	else:
 		lines.append("Can't ride: two-handed weapon")
@@ -657,6 +853,9 @@ func _damage_colour(hit: float) -> Color:
 func _save() -> void:
 	if not save_problems().is_empty():
 		return
+	if editing_king:
+		_save_king()
+		return
 	var preset := _editing.copy()
 	preset.preset_name = preset.preset_name.strip_edges()
 	if _editing_saved >= 0:
@@ -673,6 +872,17 @@ func _save() -> void:
 	design_list.select(_row_of_saved(index))
 	_open(_saved[index], index)
 	status_label.text = "Saved \"%s\"." % preset.preset_name
+
+
+func _save_king() -> void:
+	_king_edit.king_name = KingLook.clean_name(_king_edit.king_name)
+	var err := _king_edit.save(king_path)
+	if err != OK:
+		status_label.text = "Could not save (error %d)." % err
+		return
+	_king = _king_edit.copy()
+	_open_king()
+	status_label.text = "Saved your king."
 
 
 func _ask_delete() -> void:

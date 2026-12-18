@@ -22,7 +22,7 @@ const HORSE_SCENE := preload("res://scenes/units/horse.tscn")
 const KING_SCENE := preload("res://scenes/units/king.tscn")
 ## Each player's king: [weapon, armour, shield, cell from the base centre].
 ## If he dies his player loses.
-const KING_LOADOUT := [Equipment.Weapon.SWORD, Equipment.Armor.MAIL, Equipment.Shield.ROUND, Vector2i(0, -2)]
+const KING_LOADOUT := [King.WEAPON, King.ARMOR, King.SHIELD, Vector2i(0, -2)]
 ## A troop mounts its horse once this close (centre to centre, px).
 const MOUNT_REACH := 28.0
 ## A finished storage gets its cart after this many seconds.
@@ -109,6 +109,8 @@ var match_over := false
 var is_out := false
 ## Server only: players who lost (king killed, surrendered or left).
 var _defeated: Array[int] = []
+## Where this player's king look is read from (tests point it elsewhere).
+var king_look_path := KingLook.SAVE_PATH
 
 
 func _ready() -> void:
@@ -209,6 +211,8 @@ func _add_player(peer_id: int) -> void:
 		_spawn_unit(WORKER_SCENE, peer_id, team, NavGrid.centre_of(cell))
 	var king := _spawn_unit(KING_SCENE, peer_id, team, NavGrid.centre_of(base + KING_LOADOUT[3]), KING_LOADOUT)
 	king.tree_exiting.connect(_on_king_exiting.bind(king))
+	if peer_id == 1:
+		(king as King).apply_look(KingLook.load_saved(king_look_path))  # The host's own; clients send theirs.
 	_send_stock(peer_id)
 
 
@@ -388,6 +392,26 @@ func _load_map(map_id: int, seed_value: int) -> void:
 @rpc("authority", "call_remote", "reliable")
 func _receive_map(map_id: int, seed_value: int) -> void:
 	_load_map(map_id, seed_value)
+	request_king_look.rpc_id(1, KingLook.load_saved(king_look_path).to_dict())
+
+
+## Runs on the server: a player sends how their king looks (KingLook, chosen
+## in the unit designer). Cosmetic only; anything odd falls back to the
+## default look (KingLook.from_dict). Only ever dresses the sender's king.
+@rpc("any_peer", "call_remote", "reliable")
+func request_king_look(data: Variant) -> void:
+	if not multiplayer.is_server():
+		return
+	set_king_look(multiplayer.get_remote_sender_id(), data)
+
+
+## Server only: dresses `peer_id`'s king (and nobody else's) as `data` says.
+func set_king_look(peer_id: int, data: Variant) -> void:
+	if not multiplayer.is_server():
+		return
+	for unit in units.get_children():
+		if unit is King and unit.owner_peer == peer_id:
+			(unit as King).apply_look(KingLook.from_dict(data))
 
 
 ## Base centre of a team slot (more players than bases share them).

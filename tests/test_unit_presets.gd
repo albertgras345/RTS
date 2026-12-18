@@ -6,6 +6,7 @@ extends SceneTree
 ## Exits with code 0 if every check passes, 1 otherwise.
 
 const PATH := "user://test_unit_presets.json"
+const KING_PATH := "user://test_unit_presets_king.json"
 const W := Equipment.Weapon
 const A := Equipment.Armor
 const S := Equipment.Shield
@@ -102,6 +103,7 @@ func _check_saving() -> void:
 func _check_designer() -> void:
 	var designer := UnitDesigner.new()
 	designer.save_path = PATH
+	designer.king_path = KING_PATH
 	root.add_child(designer)
 	if designer.design_list == null:
 		_check(false, "the designer didn't build its screen")
@@ -194,8 +196,52 @@ func _check_designer() -> void:
 	designer.design_list.select(0)
 	designer.design_list.item_selected.emit(0)
 	_check(designer.delete_button.disabled, "built-ins can't be deleted")
+	_check_king(designer)
 	designer.free()
 	_designer_checked = true
+
+
+## The king, fixed at the top: only his looks change.
+func _check_king(designer: UnitDesigner) -> void:
+	_check(designer.king_button.get_index() < designer.design_list.get_index(), "the king sits above the designs")
+	designer.king_button.pressed.emit()
+	_check(designer.editing_king, "clicking the king opens him")
+	_check(designer.preview.king != null, "the preview shows the king")
+	_check(not designer.slot_buttons[UnitDesigner.MAIN].is_visible_in_tree()
+			and designer.slot_buttons[UnitDesigner.CAPE].is_visible_in_tree(),
+			"the king shows his looks, not gear slots")
+	_check(not designer.notes_edit.visible and designer.copy_button.disabled and designer.delete_button.disabled,
+			"the king has no notes and can't be copied or deleted")
+	_check(designer.save_button.disabled, "nothing to save yet")
+
+	_click_slot(designer, UnitDesigner.CAPE)
+	_check(designer.item_buttons.get_child_count() == KingLook.Cape.size(), "the cape slot lists every cape")
+	_pick_item(designer, KingLook.Cape.PURPLE)
+	_click_slot(designer, UnitDesigner.CROWN)
+	_pick_item(designer, KingLook.Crown.JEWELLED)
+	_click_slot(designer, UnitDesigner.METAL)
+	_pick_item(designer, KingLook.Metal.SILVER)
+	_check(designer.preview.king.cape == KingLook.Cape.PURPLE and designer.preview.king.crown == KingLook.Crown.JEWELLED
+			and designer.preview.king.metal == KingLook.Metal.SILVER, "the preview follows his looks")
+	designer.name_edit.text = "Alfonso"
+	designer.name_edit.text_changed.emit("Alfonso")
+	_check(not designer.save_button.disabled, "a changed king can be saved")
+	designer.save_button.pressed.emit()
+	var saved := KingLook.load_saved(KING_PATH)
+	_check(saved.king_name == "Alfonso" and saved.cape == KingLook.Cape.PURPLE and saved.crown == KingLook.Crown.JEWELLED
+			and saved.metal == KingLook.Metal.SILVER, "the king's look is saved")
+	_check(designer.king_button.text.contains("Alfonso"), "the king's button shows his name")
+
+	# Leaving him with unsaved changes asks first; then a design opens.
+	designer.name_edit.text = "Alfonso II"
+	designer.name_edit.text_changed.emit("Alfonso II")
+	designer.design_list.item_selected.emit(0)
+	_check(designer.discard_dialog.visible, "leaving an unsaved king asks first")
+	designer.discard_dialog.confirmed.emit()
+	designer.discard_dialog.hide()
+	_check(not designer.editing_king and designer.slot_buttons[UnitDesigner.MAIN].is_visible_in_tree(),
+			"picking a design leaves the king")
+	_check(KingLook.load_saved(KING_PATH).king_name == "Alfonso", "discarded changes aren't saved")
 
 
 func _click_slot(designer: UnitDesigner, slot: String) -> void:
@@ -213,8 +259,9 @@ func _pick_item(designer: UnitDesigner, item: int) -> void:
 
 
 func _remove_file() -> void:
-	if FileAccess.file_exists(PATH):
-		DirAccess.remove_absolute(ProjectSettings.globalize_path(PATH))
+	for path in [PATH, KING_PATH]:
+		if FileAccess.file_exists(path):
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
 
 
 func _check(ok: bool, what: String) -> void:

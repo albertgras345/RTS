@@ -478,6 +478,7 @@ func _draw() -> void:
 	# A team-coloured spot on the ground, then the sprite (horses turn to
 	# `facing`; people stay upright).
 	draw_spot(self, Vector2.ZERO, 1.0, r, colour)
+	_draw_under()
 	var path := Sprites.unit_sprite(self)
 	var angle := facing + Sprites.FACING_OFFSET if Sprites.turns_with_facing(path) else 0.0
 	Sprites.draw_centred(self, path, Vector2.ZERO, angle, colour)
@@ -488,6 +489,11 @@ func _draw() -> void:
 		_draw_health_bar()
 	if _flash_time > 0.0:
 		_draw_attack(to_local(_flash_to), 1.0 - _flash_time / attack_visual_time())
+
+
+## Draws under the sprite (above the ground spot). King overrides it (cape).
+func _draw_under() -> void:
+	pass
 
 
 ## Draws what the sprite doesn't show. Worker and Horse override it. The

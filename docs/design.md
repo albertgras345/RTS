@@ -122,6 +122,7 @@ A **unit design** (`UnitPreset`) says what a troop carries in each slot: **main 
 - Made in the **Unit designer** (main menu), before a match. Name and notes on top, then the troop drawn exactly as a match draws it (`Unit.draw_troop`, it changes as you equip it), then the slots as icons. Clicking a slot opens a bar with every item for it, with its tier. On the right: what the design needs (the highest tier among its items), its stats (damage, reach, attack speed, protection, weight, speed, whether it can ride) and its damage per hit against every armour.
 - Saved on the player's own computer (`user://unit_presets.json`), items by name, so new items don't break old designs.
 - Built-in designs (can be copied, not changed or deleted): Sword and shield, Spearman, Archer.
+- Your **king** sits fixed above the designs: clicking him shows his looks (crown, metal, cape) instead of gear slots, and his name instead of a design name. See Winning and losing.
 - Still to do (production): sending a player's designs to the server and equipping recruits from them, paying for the items.
 
 ## Movement
@@ -143,6 +144,7 @@ Two separate layers:
 ## Winning and losing
 
 - Each player starts with a **king** (sword, shield, mail, 200 hp, drawn with a crown) next to their troops. He doesn't count towards the troop cap and the strategic AI keeps him at home.
+- **The king's look** (`KingLook`) is each player's choice, made at the top of the unit designer: crown (spiked, jewelled, circlet, helm), its metal (gold, silver, bronze, iron), a cape (none or six colours) and an optional name, shown in the unit panel instead of "King". Saved in `user://king.json`. When a match starts each client sends it to the server (`Game.request_king_look`, cleaned by `KingLook.from_dict`, only ever for the sender's own king), the host uses its own, and it replicates to everyone. Purely cosmetic: every king has the same gear and hp. The AI's king keeps the default look.
 - A player **loses** when their king dies, when they surrender (Esc menu) or when they leave. Nothing of theirs is removed: their units stop where they stand and can't be ordered, and their buildings stop producing.
 - When only one player is left, they **win** and the match **freezes** for everyone: units, buildings, piles and resources stay exactly as they were. Each player gets a "You won" / "You lost" window with **Return** (main menu) and **View map**, which closes the window so they can look round with the camera (WASD, wheel), with a small "Return to menu" button in the top-right corner. If the host returns to the menu, the others keep their frozen map.
 - With 3 or more players, a defeated player sees "You lost" while the others play on.

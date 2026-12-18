@@ -30,6 +30,18 @@ properties/7/replication_mode = 2
 properties/8/path = NodePath(".:facing")
 properties/8/spawn = true
 properties/8/replication_mode = 2
+properties/9/path = NodePath(".:crown")
+properties/9/spawn = true
+properties/9/replication_mode = 2
+properties/10/path = NodePath(".:crown_metal")
+properties/10/spawn = true
+properties/10/replication_mode = 2
+properties/11/path = NodePath(".:cape")
+properties/11/spawn = true
+properties/11/replication_mode = 2
+properties/12/path = NodePath(".:king_name")
+properties/12/spawn = true
+properties/12/replication_mode = 2
 
 [node name="King" type="Node2D"]
 script = ExtResource("1_king")
