@@ -112,6 +112,7 @@ func _start_behaviour() -> void:
 	_deer_start_distance = _troop.position.distance_to(_deer.position)
 	_check(_deer.owner_peer == Animal.NEUTRAL and not _deer.is_mine(), "an animal belongs to nobody")
 	_check(_troop.is_enemy_of(_deer), "a troop may attack an animal")
+	UnitGrid.invalidate()  # Units spawned this frame aren't in the grid yet.
 	_check(TacticalAI.choose_target(_troop, 500.0) == null, "troops don't pick a fight with deer")
 
 	_boar = _game.spawn_animal(Animal.Species.BOAR, base + Vector2(0, 200), 2)
@@ -141,6 +142,7 @@ func _start_pack() -> void:
 	for i in 3:
 		_wolves.append(_game.spawn_animal(Animal.Species.WOLF, den + Vector2(i * 20, 0), 7))
 	_troop2 = _spawn_troop(den + Vector2(120, 0))
+	UnitGrid.invalidate()  # Units spawned this frame aren't in the grid yet.
 	_check(TacticalAI.choose_target(_troop2, 500.0) is Animal, "troops fight wolves on sight")
 
 

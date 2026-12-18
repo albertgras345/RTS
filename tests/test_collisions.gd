@@ -15,21 +15,22 @@ extends SceneTree
 ##    once they're in place the spots and the swordsmen stay still.
 ## E: in a crowd of 100 troops, each pushing check only looks at a few
 ##    units close by, not all of them.
-## Rows are cell centres (y = 108, 300): paths run through cell centres.
+## Rows are cell centres (y = 102, 294): paths run through cell centres.
 
 const UNIT_SCENE := preload("res://scenes/units/unit.tscn")
 const W := Equipment.Weapon
 const A := Equipment.Armor
 const S := Equipment.Shield
-const TEST_TIME := 4.0
+const TEST_TIME := 5.0
 ## How far (px) a walking unit may drift off its line, or a standing one move.
 const MAX_DRIFT := 2.0
-## The wall in C: one column of cells with a single open cell.
-const WALL_X := 40
-const WALL_ROWS := Vector2i(25, 35)
-const GAP_ROW := 30
+## The wall in C: one column of wall blocks (Building.WALL_BLOCK cells
+## square) with a single open block. In cells: the block's first column/row.
+const WALL_X := 80
+const WALL_ROWS := Vector2i(50, 70)
+const GAP_ROW := 60
 ## D: when to start watching the attackers, and how still they must be.
-const SETTLE_TIME := 3.0
+const SETTLE_TIME := 4.0
 const MAX_SPOT_MOVE := 1.0
 ## E: most units a pushing check may look at, on average.
 const MAX_NEIGHBOURS := 25.0
@@ -74,18 +75,19 @@ func _initialize() -> void:
 	root.add_child(_world)
 	_nav = NavGrid.new()
 	_world.add_child(_nav)
-	for row in range(WALL_ROWS.x, WALL_ROWS.y + 1):
-		if row != GAP_ROW:
-			_nav.set_block(Vector2i(WALL_X, row), NavGrid.Block.WALL, 0)
+	for row in range(WALL_ROWS.x, WALL_ROWS.y + Building.WALL_BLOCK):
+		if row < GAP_ROW or row >= GAP_ROW + Building.WALL_BLOCK:
+			for dx in Building.WALL_BLOCK:
+				_nav.set_block(Vector2i(WALL_X + dx, row), NavGrid.Block.WALL, 0)
 
-	_a_left = _spawn(1, Vector2(100, 108), W.NONE, A.NONE)
-	_a_right = _spawn(1, Vector2(400, 108), W.NONE, A.NONE)
+	_a_left = _spawn(1, Vector2(100, 102), W.NONE, A.NONE)
+	_a_right = _spawn(1, Vector2(400, 102), W.NONE, A.NONE)
 
-	_b_archer = _spawn(1, Vector2(250, 300), W.BOW, A.HARDENED_LEATHER)
+	_b_archer = _spawn(1, Vector2(250, 294), W.BOW, A.HARDENED_LEATHER)
 	_b_archer_start = _b_archer.position
-	_b_walker = _spawn(1, Vector2(100, 300), W.NONE, A.NONE)
+	_b_walker = _spawn(1, Vector2(100, 294), W.NONE, A.NONE)
 
-	_c_holder = _spawn(1, NavGrid.centre_of(Vector2i(WALL_X, GAP_ROW)), W.SWORD, A.MAIL)
+	_c_holder = _spawn(1, Vector2(WALL_X, GAP_ROW) * NavGrid.CELL + Vector2.ONE * NavGrid.CELL * Building.WALL_BLOCK / 2.0, W.SWORD, A.MAIL)
 	_c_holder_start = _c_holder.position
 	_c_enemy = _spawn(2, _c_holder_start - Vector2(170, 0), W.NONE, A.NONE)
 	for unit: Unit in [_c_holder, _c_enemy]:
@@ -118,9 +120,9 @@ func _process(delta: float) -> bool:
 	if not _ordered:
 		# Orders given here, not in _initialize: _ready() resets unit state.
 		_ordered = true
-		_a_left.command_move(Vector2(400, 108))
-		_a_right.command_move(Vector2(100, 108))
-		_b_walker.command_move(Vector2(400, 300))
+		_a_left.command_move(Vector2(400, 102))
+		_a_right.command_move(Vector2(100, 102))
+		_b_walker.command_move(Vector2(400, 294))
 		_c_enemy.command_move(_c_holder_start + Vector2(180, 0))
 		for attacker in _d_attackers:
 			attacker.command_attack(_d_target)
@@ -128,7 +130,7 @@ func _process(delta: float) -> bool:
 		return false
 
 	for unit: Unit in [_a_left, _a_right]:
-		_a_max_drift = maxf(_a_max_drift, absf(unit.position.y - 108.0))
+		_a_max_drift = maxf(_a_max_drift, absf(unit.position.y - 102.0))
 	_b_max_archer_moved = maxf(_b_max_archer_moved, _b_archer.position.distance_to(_b_archer_start))
 	_c_max_pushed_back = maxf(_c_max_pushed_back, _c_holder.position.x - _c_holder_start.x)
 	_c_enemy_max_x = maxf(_c_enemy_max_x, _c_enemy.position.x)
@@ -138,11 +140,11 @@ func _process(delta: float) -> bool:
 	if _time < TEST_TIME:
 		return false
 
-	_check(_a_left.position.distance_to(Vector2(400, 108)) < 6.0
-			and _a_right.position.distance_to(Vector2(100, 108)) < 6.0,
+	_check(_a_left.position.distance_to(Vector2(400, 102)) < 6.0
+			and _a_right.position.distance_to(Vector2(100, 102)) < 6.0,
 			"A: both allies should arrive (at %s and %s)" % [_a_left.position, _a_right.position])
 	_check(_a_max_drift <= MAX_DRIFT, "A: allies walking through each other were pushed %.1f px off their line" % _a_max_drift)
-	_check(_b_walker.position.distance_to(Vector2(400, 300)) < 6.0, "B: the walker should arrive (at %s)" % _b_walker.position)
+	_check(_b_walker.position.distance_to(Vector2(400, 294)) < 6.0, "B: the walker should arrive (at %s)" % _b_walker.position)
 	_check(_b_max_archer_moved <= MAX_DRIFT, "B: an ally walking past moved the archer %.1f px" % _b_max_archer_moved)
 	_check(not _c_enemy_passed, "C: the enemy got past the troop")
 	_check(_c_enemy_max_x < WALL_X * NavGrid.CELL,
