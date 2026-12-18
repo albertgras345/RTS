@@ -121,6 +121,7 @@ Each player starts with 8 workers and 5 troops (provisional, to try the weapons)
   - A walking unit passes through its allies, and nobody is shoved by an ally walking past. Allies that are standing push each other gently apart, so a group spreads out once it stops. A unit fighting (melee or shooting) is not pushed by allies.
   - Enemies block: a unit walking into an enemy stops at its edge or slides round it; the enemy it walks into doesn't move. So troops can hold a line or a gap.
   - Melee troops already close to their target stay at that distance instead of stepping back to their spot round it.
+- Nearby checks (pushing apart, picking a target, spotting threats) use `UnitGrid`, units bucketed in 48 px squares and rebuilt once per physics frame, so they only look at units close by.
 
 ## AI
 
@@ -129,7 +130,7 @@ Two separate layers:
 - **Strategic AI** (`scripts/ai/strategic_ai.gd`): a computer-controlled enemy *player*. It gives orders to its side like a human would. "Play vs AI" in the lobby (or `-- --ai`) hosts a match against one. Every second: it builds one thing at a time (a camp next to each resource cluster: wood, food, stone, metal; then a storage in its base) with up to 3 idle workers, sends the other idle workers to gather for its finished camps, defends if an enemy comes within 320 px of its base, waits at a rally point for the first 120 s, then hunts the nearest enemy. No troop production or retreating yet.
 - **Tactical AI** (`scripts/ai/tactical_ai.gd`): how each *troop* fights. Every troop has it, whether a human or the strategic AI owns it. Troops don't just walk straight at the nearest enemy:
   - **Target choice**: a troop that picks its own target prefers close, wounded enemies that few allies are already hitting; melee troops go for enemy archers first, workers last. It reconsiders every 0.5 s and only switches for a clearly better target. A target the player ordered is never changed.
-  - **Surround**: melee troops on the same target spread round it (up to 70° apart) instead of piling up on one side, keeping their order round it. They never back off to do it: one already closer than its spot keeps that distance.
+  - **Surround**: melee troops on the same target spread round it (up to 70° apart) instead of piling up on one side, keeping their order round it. They never back off to do it: one already closer than its spot keeps that distance. Each keeps its spot until the fight changes (another target, or an attacker joins or leaves), so big fights don't jitter.
   - **Keep distance**: ranged troops shoot from where they stand if in range; while reloading they step back from melee enemies closer than 90 px.
   - Not yet: retreating when badly hurt, protecting weaker allies, using terrain.
 

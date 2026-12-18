@@ -36,7 +36,10 @@ const KITE_STEP := 40.0
 static func choose_target(unit: Unit, radius: float, current: Unit = null) -> Unit:
 	var best: Unit = null
 	var best_score := INF
-	for other: Unit in unit.get_tree().get_nodes_in_group("units"):
+	var candidates := UnitGrid.near(unit.get_tree(), unit.position, radius)
+	if current and is_instance_valid(current) and current not in candidates:
+		candidates.append(current)
+	for other: Unit in candidates:
 		if other == unit or not unit.is_enemy_of(other) or other.is_queued_for_deletion():
 			continue
 		if other != current and unit.position.distance_to(other.position) > radius:
@@ -84,6 +87,9 @@ static func _ranged_position(unit: Unit, target: Unit) -> Vector2:
 ## A spot on a ring round the target, spread out from the other melee allies
 ## on the same target and keeping their order round it so nobody crosses.
 ## Never further out than the unit already is: melee troops don't back off.
+## Each attacker keeps its spot (an angle round the target) until the fight
+## changes: another target, or an attacker joins or leaves. Working it out
+## again every frame from where everyone stands made big fights jitter.
 static func _surround_position(unit: Unit, target: Unit) -> Vector2:
 	var attackers := _attackers_of(target, null).filter(func(u: Unit) -> bool: return not u.is_ranged())
 	if unit not in attackers:
@@ -95,6 +101,9 @@ static func _surround_position(unit: Unit, target: Unit) -> Vector2:
 	ring = maxf(minf(ring, unit.position.distance_to(target.position)), touching)
 	if attackers.size() == 1:
 		return target.position + (unit.position - target.position).normalized() * ring
+	var fight := _fight_id(target, attackers)
+	if unit.surround_fight == fight:
+		return target.position + Vector2.from_angle(unit.surround_angle) * ring
 
 	var mean_dir := Vector2.ZERO
 	for attacker: Unit in attackers:
@@ -106,22 +115,32 @@ static func _surround_position(unit: Unit, target: Unit) -> Vector2:
 	var step := minf(TAU / attackers.size(), SURROUND_STEP)
 	var index := attackers.find(unit)
 	var angle := mean_angle + (index - (attackers.size() - 1) / 2.0) * step
+	unit.surround_fight = fight
+	unit.surround_angle = angle
 	return target.position + Vector2.from_angle(angle) * ring
+
+
+## Same number for the same target and the same set of attackers.
+static func _fight_id(target: Unit, attackers: Array) -> int:
+	var ids: Array[int] = []
+	for attacker: Unit in attackers:
+		ids.append(attacker.get_instance_id())
+	ids.sort()
+	ids.push_front(target.get_instance_id())
+	return hash(ids)
 
 
 ## Allies of `target`'s enemies (other than `except`) currently attacking it.
 static func _attackers_of(target: Unit, except: Unit) -> Array[Unit]:
-	var out: Array[Unit] = []
-	for other: Unit in target.get_tree().get_nodes_in_group("units"):
-		if other != except and other.current_target() == target:
-			out.append(other)
+	var out := UnitGrid.attackers_of(target)
+	out.erase(except)
 	return out
 
 
 static func _nearest_melee_threat(unit: Unit) -> Unit:
 	var best: Unit = null
 	var best_dist := KITE_DISTANCE
-	for other: Unit in unit.get_tree().get_nodes_in_group("units"):
+	for other: Unit in UnitGrid.near(unit.get_tree(), unit.position, KITE_DISTANCE):
 		if not unit.is_enemy_of(other) or other is Worker or other.damage() <= 0 or other.is_ranged() \
 				or other.is_queued_for_deletion():
 			continue

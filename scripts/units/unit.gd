@@ -103,6 +103,10 @@ var _repath_timer := 0.0
 ## Server only: this unit walked this frame (or last frame, until its own
 ## tick runs). Walking units pass through allies and are blocked by enemies.
 var _walked := false
+## Server only, kept by TacticalAI: this unit's claimed spot round its melee
+## target (an angle), and which fight it was worked out for.
+var surround_angle := 0.0
+var surround_fight := 0
 
 # Local visual state (every peer).
 var _flash_to := Vector2.ZERO
@@ -475,7 +479,8 @@ func is_holding() -> bool:
 ## undone, not the unit's own movement this frame).
 func _separate() -> void:
 	var before := position
-	for other: Unit in get_tree().get_nodes_in_group("units"):
+	var tree := get_tree()
+	for other: Unit in UnitGrid.near(tree, position, radius() + UnitGrid.max_radius(tree)):
 		if other == self:
 			continue
 		var away := position - other.position
