@@ -94,10 +94,12 @@ var keeps: Keeps
 ## The map of this match (bases, terrain, resources). Every peer generates
 ## it from the id and seed the server picked (see GameMap). Null before.
 var map: GameMap = null
-## Server: map to play (GameMap.Id, -1 = random) and seed (0 = random).
-## main.gd sets them from the lobby before start_server(); the default, a
-## plain open map, is for the headless tests.
+## Server: map to play (GameMap.Id, -1 = random), its size (GameMap.Size)
+## and seed (0 = random). main.gd sets them from the lobby before
+## start_server(); the defaults, a small plain open map, are for the
+## headless tests.
 var map_choice: int = GameMap.Id.OPEN
+var map_size_choice: int = GameMap.Size.SMALL
 var map_seed := 0
 ## Local: cell where the stone wall drag started, or NO_CELL.
 var _wall_from := NO_CELL
@@ -169,14 +171,14 @@ func _on_unit_added(node: Node) -> void:
 func start_server() -> void:
 	var map_id := map_choice if map_choice >= 0 else randi() % GameMap.NAMES.size()
 	var seed_value := map_seed if map_seed != 0 else randi_range(1, 0x7fffffff)
-	_load_map(map_id, seed_value)
+	_load_map(map_id, map_size_choice, seed_value)
 	for entry: Array in map.resources:
 		var node: ResourceNode = RESOURCE_SCENE.instantiate()
 		node.type = entry[0]
-		node.position = NavGrid.centre_of(entry[1])
+		node.position = GameMap.tile_centre(entry[1])
 		resources.add_child(node, true)
 	for entry: Array in Fauna.plan(map, seed_value):
-		spawn_animal(entry[0], NavGrid.centre_of(entry[1]), entry[2])
+		spawn_animal(entry[0], GameMap.tile_centre(entry[1]), entry[2])
 	Network.player_joined.connect(_add_player)
 	Network.player_left.connect(defeat)
 	_add_player(1)
@@ -203,15 +205,15 @@ func _add_player(peer_id: int) -> void:
 	_stock[peer_id] = empty
 	var base := _spawn_cell(team)
 	if peer_id > 1:
-		_receive_map.rpc_id(peer_id, map.id, map.map_seed)
+		_receive_map.rpc_id(peer_id, map.id, map.size_id, map.map_seed)
 
-	# Troops and workers start in the middle of the base.
+	# Troops and workers start in the middle of the base. Their offsets are
+	# in map tiles (2 x 2 cells), so they don't stand on each other.
 	for loadout: Array in STARTING_TROOPS:
-		_spawn_unit(UNIT_SCENE, peer_id, team, NavGrid.centre_of(base + loadout[3]), loadout)
+		_spawn_unit(UNIT_SCENE, peer_id, team, _base_spot(base, loadout[3]), loadout)
 	for i in WORKERS_PER_PLAYER:
-		var cell := base + Vector2i(i - WORKERS_PER_PLAYER / 2, 1)
-		_spawn_unit(WORKER_SCENE, peer_id, team, NavGrid.centre_of(cell))
-	var king := _spawn_unit(KING_SCENE, peer_id, team, NavGrid.centre_of(base + KING_LOADOUT[3]), KING_LOADOUT)
+		_spawn_unit(WORKER_SCENE, peer_id, team, _base_spot(base, Vector2i(i - WORKERS_PER_PLAYER / 2, 1)))
+	var king := _spawn_unit(KING_SCENE, peer_id, team, _base_spot(base, KING_LOADOUT[3]), KING_LOADOUT)
 	king.tree_exiting.connect(_on_king_exiting.bind(king))
 	_send_stock(peer_id)
 
@@ -399,24 +401,30 @@ func _clear_local_selection() -> void:
 
 
 ## Every peer: builds the map and blocks its water and rock for pathfinding.
-func _load_map(map_id: int, seed_value: int) -> void:
-	map = GameMap.generate(map_id, seed_value)
+func _load_map(map_id: int, size_id: int, seed_value: int) -> void:
+	map = GameMap.generate(map_id, seed_value, size_id)
 	var nav := $NavGrid as NavGrid
+	nav.set_map_size(map.cells())
 	for cell in map.blocked_cells():
 		nav.set_block(cell, NavGrid.Block.WALL, 0)
 	$Ground.set("map", map)
-	print("Map: %s, seed %d" % [GameMap.display_name(map.id), map.map_seed])
+	print("Map: %s, %s, seed %d" % [GameMap.display_name(map.id), GameMap.SIZE_NAMES[map.size_id], map.map_seed])
 
 
 ## Sent by the server to each client as it joins.
 @rpc("authority", "call_remote", "reliable")
-func _receive_map(map_id: int, seed_value: int) -> void:
-	_load_map(map_id, seed_value)
+func _receive_map(map_id: int, size_id: int, seed_value: int) -> void:
+	_load_map(map_id, size_id, seed_value)
 
 
-## Base centre of a team slot (more players than bases share them).
+## Base centre cell of a team slot (more players than bases share them).
 func _spawn_cell(team: int) -> Vector2i:
-	return map.spawns[team % map.spawns.size()]
+	return map.spawn_cell(team % map.spawns.size())
+
+
+## World position `tiles` map tiles away from base cell `base`.
+func _base_spot(base: Vector2i, tiles: Vector2i) -> Vector2:
+	return NavGrid.centre_of(base + tiles * GameMap.TILE_CELLS)
 
 
 func _free_team() -> int:
@@ -566,7 +574,7 @@ func can_place(type_id: int, origin: Vector2i, peer_id := 0, size := Vector2i.ZE
 	if wall and not StoneWall.is_valid_rect(Rect2i(origin, size)):
 		return false
 	var rect := Rect2i(origin, size if wall else BuildingTypes.size_of(type_id))
-	if not Rect2i(Vector2i.ZERO, NavGrid.SIZE).encloses(rect):
+	if not Rect2i(Vector2i.ZERO, NavGrid.map_size).encloses(rect):
 		return false
 	if map and map.is_area_blocked(rect):
 		return false

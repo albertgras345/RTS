@@ -91,13 +91,13 @@ func _check_plan() -> void:
 			var cell: Vector2i = entry[1]
 			per_species[entry[0]] += 1
 			cells[cell] = entry[0]
-			_check(GameMap.in_map(cell) and not map.is_blocked(cell), "%s: animal on a free cell" % GameMap.NAMES[map_id])
+			_check(map.in_map(cell) and not map.is_blocked(cell), "%s: animal on a free cell" % GameMap.NAMES[map_id])
 			_check(Fauna._base_distance(map, cell) >= Fauna.BASE_DISTANCE - 2,
 					"%s: animal away from bases" % GameMap.NAMES[map_id])
 		for species in 3:
 			_check(per_species[species] > 0, "%s: has %s" % [GameMap.NAMES[map_id], Animal.NAMES[species]])
 		for cell: Vector2i in cells:
-			_check(cells.get(GameMap.mirror(cell), -1) == cells[cell], "%s: fauna is point-symmetric" % GameMap.NAMES[map_id])
+			_check(cells.get(map.mirror(cell), -1) == cells[cell], "%s: fauna is point-symmetric" % GameMap.NAMES[map_id])
 
 
 func _check_open_map() -> void:
@@ -106,7 +106,7 @@ func _check_open_map() -> void:
 
 # 2-4. Ownerless animals, deer flee, boar charges.
 func _start_behaviour() -> void:
-	var base := Vector2(2500, 400)  # Open grass far from the OPEN map's bases.
+	var base := Vector2(1900, 1300)  # Open grass far from the OPEN map's bases.
 	_troop = _spawn_troop(base)
 	_deer = _game.spawn_animal(Animal.Species.DEER, base + Vector2(60, 0), 1)
 	_deer_start_distance = _troop.position.distance_to(_deer.position)
@@ -137,7 +137,7 @@ func _check_behaviour() -> void:
 
 # 5. Wolves.
 func _start_pack() -> void:
-	var den := Vector2(2500, 1400)
+	var den := Vector2(1900, 1900)
 	for i in 3:
 		_wolves.append(_game.spawn_animal(Animal.Species.WOLF, den + Vector2(i * 20, 0), 7))
 	_troop2 = _spawn_troop(den + Vector2(120, 0))
@@ -165,10 +165,10 @@ var _resources_before := 0
 
 func _start_carcass() -> void:
 	_resources_before = _game.get_node("Resources").get_child_count()
-	_deer_spot = Vector2(2200, 1000)
+	_deer_spot = Vector2(1100, 1700)
 	var deer := _game.spawn_animal(Animal.Species.DEER, _deer_spot, 9) as Animal
 	deer.take_damage(500, null)
-	var wolf := _game.spawn_animal(Animal.Species.WOLF, Vector2(2300, 1000), 9) as Animal
+	var wolf := _game.spawn_animal(Animal.Species.WOLF, Vector2(1200, 1700), 9) as Animal
 	wolf.take_damage(500, null)
 
 

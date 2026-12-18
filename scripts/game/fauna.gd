@@ -11,7 +11,8 @@ extends RefCounted
 ##   - Boars root about in the woods.
 ##   - Wolf packs keep further out, towards the middle of the map.
 
-## Groups per half map on a 128 x 72 map; bigger maps get more.
+## Groups per half map on a small map (96 x 96 tiles); bigger maps get more.
+## Cells here are map tiles (GameMap.TILE_CELLS nav cells each).
 const DEER_HERDS := 3
 const BOAR_GROUPS := 2
 const WOLF_PACKS := 1
@@ -23,10 +24,10 @@ const WOLF_BASE_DISTANCE := 22
 ## Deer and boars start within this many cells of their resource.
 const NEAR_RESOURCE := 3
 const TRIES := 60
-const REFERENCE_AREA := 128 * 72
+const REFERENCE_AREA := 96 * 96
 
 
-## [[Animal.Species, cell, herd id]] for every animal of the match. Empty on
+## [[Animal.Species, map tile, herd id]] for every animal of the match. Empty on
 ## the plain OPEN map the headless match tests use.
 static func plan(map: GameMap, seed_value: int) -> Array:
 	var out: Array = []
@@ -34,7 +35,7 @@ static func plan(map: GameMap, seed_value: int) -> Array:
 		return out
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed_value ^ 0x0fa0a
-	var size := GameMap.SIZE
+	var size := map.size
 	var scale := float(size.x * size.y) / REFERENCE_AREA
 	var taken: Dictionary[Vector2i, bool] = {}
 	var counts := [
@@ -54,7 +55,7 @@ static func plan(map: GameMap, seed_value: int) -> Array:
 			for cell in members:
 				out.append([kind, cell, herd])
 			for cell in members:
-				var mirrored := GameMap.mirror(cell)
+				var mirrored := map.mirror(cell)
 				taken[mirrored] = true
 				out.append([kind, mirrored, herd + 1])
 			herd += 2
@@ -64,7 +65,7 @@ static func plan(map: GameMap, seed_value: int) -> Array:
 ## A free top-half cell for a group of `kind`, or (-1, -1) if none was found.
 static func _group_centre(map: GameMap, kind: Animal.Species, rng: RandomNumberGenerator,
 		taken: Dictionary[Vector2i, bool]) -> Vector2i:
-	var size := GameMap.SIZE
+	var size := map.size
 	var near: Array[Vector2i] = []
 	if kind != Animal.Species.WOLF:
 		for entry: Array in map.resources:
@@ -94,14 +95,14 @@ static func _members(map: GameMap, centre: Vector2i, count: int, taken: Dictiona
 			for dy in range(-ring, ring + 1):
 				var cell := centre + Vector2i(dx, dy)
 				if cells.size() < count and maxi(absi(dx), absi(dy)) == ring \
-						and cell.y < GameMap.SIZE.y / 2 and _free(map, cell, taken):
+						and cell.y < map.size.y / 2 and _free(map, cell, taken):
 					cells.append(cell)
 					taken[cell] = true
 	return cells
 
 
 static func _free(map: GameMap, cell: Vector2i, taken: Dictionary[Vector2i, bool]) -> bool:
-	if not GameMap.in_map(cell) or map.is_blocked(cell) or taken.has(cell):
+	if not map.in_map(cell) or map.is_blocked(cell) or taken.has(cell):
 		return false
 	for entry: Array in map.resources:
 		if entry[1] == cell:
