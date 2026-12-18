@@ -32,6 +32,13 @@ static func centre_of(cell: Vector2i) -> Vector2:
 	return (Vector2(cell) + Vector2(0.5, 0.5)) * CELL
 
 
+## `point` moved inside the map, no closer to the border than the centre of
+## an edge cell. Keeps units (and the goals they walk to) on the map.
+static func clamp_to_map(point: Vector2) -> Vector2:
+	var low := Vector2.ONE * CELL * 0.5
+	return point.clamp(low, Vector2(map_size) * CELL - low)
+
+
 ## Sets the map size for a new match. Grids built for another size are dropped.
 func set_map_size(cells: Vector2i) -> void:
 	map_size = cells
@@ -56,8 +63,10 @@ func is_walkable(cell: Vector2i, peer: int) -> bool:
 ## World-space waypoints from `from` towards `to` for `peer`'s units. If `to`
 ## can't be reached (inside an enemy building, on a wall...) the path stops
 ## at the closest reachable cell. The last point is `to` itself when its cell
-## is reachable, so units still stop exactly where you clicked.
+## is reachable, so units still stop exactly where you clicked. A `to`
+## off the map is pulled back to its edge first.
 func find_path(peer: int, from: Vector2, to: Vector2) -> PackedVector2Array:
+	to = clamp_to_map(to)
 	var grid := _grid_for(peer)
 	var start := _clamp(cell_of(from))
 	var goal := _clamp(cell_of(to))

@@ -476,7 +476,7 @@ func is_holding() -> bool:
 ## - Enemies block: a unit walking into a still enemy is pushed all the way
 ##   out (so it stops or slides along its edge); the still one doesn't move.
 ## Never pushes a unit into a cell it can't walk on (only the push is
-## undone, not the unit's own movement this frame).
+## undone, not the unit's own movement this frame), and keeps it on the map.
 func _separate() -> void:
 	var before := position
 	var tree := get_tree()
@@ -498,6 +498,8 @@ func _separate() -> void:
 	if nav and not nav.is_walkable(NavGrid.cell_of(position), owner_peer) \
 			and nav.is_walkable(NavGrid.cell_of(before), owner_peer):
 		position = before
+	# Nothing (a push, a flee, a stray goal) may carry a unit off the map.
+	position = NavGrid.clamp_to_map(position)
 
 
 ## Share (0 to 1) of the overlap with `other` that this unit moves out of.

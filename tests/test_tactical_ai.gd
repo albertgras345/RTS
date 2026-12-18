@@ -14,10 +14,12 @@ const W := Equipment.Weapon
 const A := Equipment.Armor
 const S := Equipment.Shield
 const MAX_TIME := 12.0
-const ORIGIN_A := Vector2(0, 0)
-const ORIGIN_B := Vector2(5000, 0)
-const ORIGIN_C := Vector2(0, 5000)
-const ORIGIN_D := Vector2(5000, 5000)
+## Inside the default map (NavGrid.map_size, 3072 x 1728 px): units can't
+## leave it. C gets a row of its own: the bowman backs away towards -x.
+const ORIGIN_A := Vector2(600, 400)
+const ORIGIN_B := Vector2(2400, 400)
+const ORIGIN_C := Vector2(2900, 1300)
+const ORIGIN_D := Vector2(1500, 400)
 ## How long the swordsmen in D get to form up round their target.
 const SURROUND_TIME := 4.0
 ## Minimum spread (degrees) of the four attackers round the target in D.
