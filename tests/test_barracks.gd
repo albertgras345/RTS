@@ -46,7 +46,7 @@ func _process(delta: float) -> bool:
 		0:
 			_start_workers = _workers()
 			_check(BuildingTypes.LIST[BARRACKS_ID]["name"] == "Barracks", "barracks id moved")
-			_game.request_place(BARRACKS_ID, Vector2i(30, 20), PackedStringArray())
+			_game.request_place(BARRACKS_ID, Vector2i(60, 40), PackedStringArray())
 			_house = _game.buildings.get_child(_game.buildings.get_child_count() - 1) as Barracks
 			_check(_house != null, "barracks should be placed")
 			if _house == null:
@@ -83,7 +83,7 @@ func _process(delta: float) -> bool:
 						break
 				_next()
 		4:
-			_house = _game.place_building(1, BARRACKS_ID, Vector2i(44, 20)) as Barracks
+			_house = _game.place_building(1, BARRACKS_ID, Vector2i(88, 40)) as Barracks
 			while _house.needs_work():
 				_house.work_block(_house.next_block_to_work(_house.centre()), 1000)
 			_next()

@@ -5,8 +5,12 @@ extends Node
 ## its owner. Broken blocks are open. Each player gets their own
 ## AStarGrid2D because doors make passability depend on who is walking.
 
-const CELL := 24.0
-const SIZE := Vector2i(128, 72)  # 3072 x 1728 px (maps: GameMap)
+## 12 px: buildings use blocks of 2 x 2 cells (Building.WALL_BLOCK), maps use
+## tiles of 2 x 2 cells (GameMap), so placement and paths are finer.
+const CELL := 12.0
+## Map size in cells, set per match from its GameMap (small 256 x 144 =
+## 3072 x 1728 px). Shared by every script, like the old SIZE constant.
+static var map_size := Vector2i(256, 144)
 
 enum Block { OPEN, WALL, DOOR }
 
@@ -28,6 +32,12 @@ static func centre_of(cell: Vector2i) -> Vector2:
 	return (Vector2(cell) + Vector2(0.5, 0.5)) * CELL
 
 
+## Sets the map size for a new match. Grids built for another size are dropped.
+func set_map_size(cells: Vector2i) -> void:
+	map_size = cells
+	_grids.clear()
+
+
 func set_block(cell: Vector2i, kind: Block, owner_peer: int) -> void:
 	if kind == Block.OPEN:
 		_blocks.erase(cell)
@@ -38,7 +48,7 @@ func set_block(cell: Vector2i, kind: Block, owner_peer: int) -> void:
 
 
 func is_walkable(cell: Vector2i, peer: int) -> bool:
-	if not Rect2i(Vector2i.ZERO, SIZE).has_point(cell):
+	if not Rect2i(Vector2i.ZERO, map_size).has_point(cell):
 		return false
 	return not _is_solid_for(cell, peer)
 
@@ -69,7 +79,7 @@ func _grid_for(peer: int) -> AStarGrid2D:
 	if _grids.has(peer):
 		return _grids[peer]
 	var grid := AStarGrid2D.new()
-	grid.region = Rect2i(Vector2i.ZERO, SIZE)
+	grid.region = Rect2i(Vector2i.ZERO, map_size)
 	grid.cell_size = Vector2(CELL, CELL)
 	grid.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_ONLY_IF_NO_OBSTACLES
 	grid.update()
@@ -92,4 +102,4 @@ func _is_solid_for(cell: Vector2i, peer: int) -> bool:
 
 
 func _clamp(cell: Vector2i) -> Vector2i:
-	return cell.clamp(Vector2i.ZERO, SIZE - Vector2i.ONE)
+	return cell.clamp(Vector2i.ZERO, map_size - Vector2i.ONE)

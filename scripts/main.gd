@@ -7,7 +7,8 @@ extends Node
 ## Quick testing: pass "--host", "--join" or "--ai" (host vs computer) as user arguments
 ## (Debug > Customize Run Instances, after the "--" separator) to skip the lobby.
 ## The host can also pick the map with "--map=riverlands" / "--map=highlands"
-## and replay one exactly with "--seed=<number>" (printed when a match starts).
+## and its size with "--size=small" / "medium" / "large", and replay one
+## exactly with "--seed=<number>" (printed when a match starts).
 
 const MINIMAP_SCENE := preload("res://scenes/ui/minimap.tscn")
 const BUILDING_PANEL_SCENE := preload("res://scenes/ui/building_panel.tscn")
@@ -18,6 +19,7 @@ const BUILDING_PANEL_SCENE := preload("res://scenes/ui/building_panel.tscn")
 @onready var main_menu: CanvasLayer = $MainMenu
 @onready var pause_menu: CanvasLayer = $PauseMenu
 var debug_menu: CanvasLayer = preload("res://scenes/ui/debug_menu.tscn").instantiate()
+var unit_designer := UnitDesigner.new()
 var end_screen := EndScreen.new()
 
 
@@ -29,6 +31,17 @@ func _ready() -> void:
 	main_menu.play_requested.connect(func() -> void:
 		main_menu.hide()
 		lobby.show())
+	# Also added from code. Local only: designs are saved on this computer.
+	unit_designer.name = "UnitDesigner"
+	unit_designer.hide()
+	add_child(unit_designer)
+	main_menu.designer_requested.connect(func() -> void:
+		main_menu.hide()
+		unit_designer.reopen()
+		unit_designer.show())
+	unit_designer.closed.connect(func() -> void:
+		unit_designer.hide()
+		main_menu.show())
 	lobby.back_requested.connect(func() -> void:
 		lobby.hide()
 		main_menu.show())
@@ -80,9 +93,12 @@ func _ready() -> void:
 
 func _host() -> void:
 	game.map_choice = lobby.map_choice()
+	game.map_size_choice = lobby.map_size_choice()
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--map="):
 			game.map_choice = GameMap.NAMES.find(arg.trim_prefix("--map=").capitalize())
+		elif arg.begins_with("--size="):
+			game.map_size_choice = maxi(0, GameMap.SIZE_NAMES.find(arg.trim_prefix("--size=").capitalize()))
 		elif arg.begins_with("--seed="):
 			game.map_seed = arg.trim_prefix("--seed=").to_int()
 	var err := Network.host()

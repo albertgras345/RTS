@@ -9,7 +9,7 @@ extends Node2D
 ## (demolish, or destroying it) opens it.
 
 ## Smallest inside, in cells, that counts as a keep.
-const MIN_CELLS := 4
+const MIN_CELLS := 16
 const REFRESH := 0.5
 
 ## The Buildings node to look in. Set before adding to the tree.
@@ -76,20 +76,26 @@ static func _find_for(peer: int, walls: Array) -> Array[Dictionary]:
 	for wall: StoneWall in walls:
 		for cell in wall.blocks():
 			wall_at[cell] = wall
-	# Flood the outside from the map's edge; whatever stays dry is inside.
-	var map := Rect2i(Vector2i.ZERO, NavGrid.SIZE)
+	if wall_at.is_empty():
+		return []
+	# Only the walls' bounding box plus a 1-cell margin matters (big maps):
+	# flood the outside from that box's edge; whatever stays dry is inside.
+	var map := Rect2i(wall_at.keys()[0], Vector2i.ONE)
+	for cell: Vector2i in wall_at:
+		map = map.expand(cell)
+	map = Rect2i(map.position, map.size + Vector2i.ONE).grow(1)
 	var seen: Dictionary[Vector2i, bool] = {}
 	var queue: Array[Vector2i] = []
-	for x in NavGrid.SIZE.x:
-		queue.append(Vector2i(x, 0))
-		queue.append(Vector2i(x, NavGrid.SIZE.y - 1))
-	for y in NavGrid.SIZE.y:
-		queue.append(Vector2i(0, y))
-		queue.append(Vector2i(NavGrid.SIZE.x - 1, y))
+	for x in range(map.position.x, map.end.x):
+		queue.append(Vector2i(x, map.position.y))
+		queue.append(Vector2i(x, map.end.y - 1))
+	for y in range(map.position.y, map.end.y):
+		queue.append(Vector2i(map.position.x, y))
+		queue.append(Vector2i(map.end.x - 1, y))
 	_flood(queue, seen, wall_at, map)
 	var found: Array[Dictionary] = []
-	for x in NavGrid.SIZE.x:
-		for y in NavGrid.SIZE.y:
+	for x in range(map.position.x, map.end.x):
+		for y in range(map.position.y, map.end.y):
 			var start := Vector2i(x, y)
 			if seen.has(start) or wall_at.has(start):
 				continue
