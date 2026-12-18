@@ -113,6 +113,16 @@ Armour: protection is damage taken off each hit of that type. **Maneuverability*
 **Shield** (needs a one-handed weapon, weight 5, more types and tiers to come): blocks 30% of the hits that come from the front (120 deg ahead of where the troop faces: what it fights, else where it walks), arrows included. A blocked cut or thrust does nothing; a blocked blunt hit still does 20%. Each block has a 10% chance of breaking the shield: the troop remembers it (`Unit.lost_shield`) and can get the same one back paying only for it (`Unit.restore_shield()`, to be offered as "recover shield" by production).
 
 Each player starts with 8 workers and 5 troops (provisional, to try the weapons): sword + shield + mail, mace + shield + gambeson, spear + hardened leather, axe + gambeson, bow + hardened leather. Equipping in game (UI, and items coming from production) is still to do: the server API is `Unit.equip()`, `Unit.restore_shield()` and `Unit.can_mount()`.
+
+### Unit designs
+
+A **unit design** (`UnitPreset`) says what a troop carries in each slot: **main hand** (weapon), **off hand** (shield, or nothing with a two-handed weapon), **armour** and **mount** (on foot or horse; a horse needs a one-handed weapon). Each has a name (up to 32 letters) and short notes (up to 200).
+
+- Made in the **Unit designer** (main menu), before a match. It shows what a design needs (the highest tier among its items, plus a Stable for a horse) and how it fights: damage, reach, attack speed, protection, weight, speed, and damage per hit against every armour.
+- Saved on the player's own computer (`user://unit_presets.json`), items by name, so new items don't break old designs.
+- Built-in designs (can be copied, not changed or deleted): Sword and shield, Spearman, Archer.
+- Still to do (production): sending a player's designs to the server and equipping recruits from them, paying for the items.
+
 ## Movement
 
 - Paths: see `NavGrid` under Buildings (walls and doors).
