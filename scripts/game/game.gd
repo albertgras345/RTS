@@ -558,6 +558,8 @@ func request_remove(building_name: String) -> void:
 func _order(point: Vector2) -> void:
 	var names := _selected_names()
 	if names.is_empty():
+		if is_instance_valid(_selected_building) and _selected_building.can_rally():
+			request_rally.rpc_id(1, _selected_building.name, point)
 		return
 	var enemy := _enemy_at(point)
 	if enemy:
@@ -735,6 +737,37 @@ func _run_stable(stable: Stable) -> void:
 			var spot := stable.centre() + Vector2(randf_range(-10.0, 10.0), randf_range(-10.0, 10.0))
 			var horse := _spawn_unit(HORSE_SCENE, stable.owner_peer, stable.team, spot)
 			horse.set_meta("home", stable)
+			_send_to_rally(horse, stable)
+
+
+## Runs on the server. Right click with one of the sender's houses, barracks
+## or stables selected (and no units): new units from it walk there. A
+## click on the building itself clears the rally point.
+@rpc("any_peer", "call_local", "reliable")
+func request_rally(building_name: String, point: Vector2) -> void:
+	if not multiplayer.is_server():
+		return
+	var sender := multiplayer.get_remote_sender_id()
+	if sender == 0:
+		sender = 1
+	var building := buildings.get_node_or_null(NodePath(building_name)) as Building
+	if building == null or building.owner_peer != sender or not building.can_rally() \
+			or building.is_queued_for_deletion():
+		return
+	var on_itself := building.footprint().has_point(NavGrid.cell_of(point))
+	building.rally_point = Vector2.INF if on_itself else point
+
+
+## Server only: a unit that just came out of `building` heads to its rally
+## point, if it has one. Workers sent onto a resource start gathering it.
+func _send_to_rally(unit: Unit, building: Building) -> void:
+	if building.rally_point == Vector2.INF:
+		return
+	var resource := _resource_at(building.rally_point)
+	if unit is Worker and resource and not resource.is_depleted():
+		(unit as Worker).command_gather(resource)
+	else:
+		unit.command_move(building.rally_point)
 
 
 ## Runs on the server. Workers harvest; other units just walk there.
@@ -809,6 +842,7 @@ func _fill_slot(producer: Producer, slot: int, delay: float) -> void:
 	var spot := producer.centre() + Vector2(randf_range(-6.0, 6.0), randf_range(-6.0, 6.0))
 	var unit := _spawn_unit(producer.unit_scene, producer.owner_peer, producer.team, spot, producer.loadout_of(slot))
 	unit.set_meta("home", producer)
+	_send_to_rally(unit, producer)
 	unit.tree_exiting.connect(_on_produced_unit_exiting.bind(unit, producer, slot))
 
 
