@@ -195,7 +195,7 @@ func _build_tick(delta: float) -> void:
 	if not _walk_to(target, BUILD_REACH, delta) or position.distance_to(target) > BUILD_REACH * 1.5:
 		return
 	# Whole hp points only; keep the fraction for the next frame.
-	_build_carry += _site.max_hp_of(_site_block) * delta / BLOCK_BUILD_TIME
+	_build_carry += _site.max_hp_of(_site_block) * delta / (BLOCK_BUILD_TIME * DebugSettings.timer_scale)
 	var amount := int(_build_carry)
 	_build_carry -= amount
 	if amount > 0 and _site.work_block(_site_block, amount):

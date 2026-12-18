@@ -9,6 +9,7 @@ var _ghost_ok := false
 var _ghost_side := 0
 
 
+## `door_side` is a Building.Side, or -1 for a stone wall (no ring or door).
 func show_ghost(rect: Rect2, ok: bool, door_side := 0) -> void:
 	_ghost = rect
 	_ghost_ok = ok
@@ -36,6 +37,8 @@ func _draw() -> void:
 		var colour := Color(0.3, 0.9, 0.4) if _ghost_ok else Color(0.95, 0.3, 0.25)
 		draw_rect(_ghost, Color(colour, 0.25), true)
 		draw_rect(_ghost, colour, false, 2.0)
+	if _ghost.size != Vector2.ZERO and _ghost_side >= 0:  # -1: a stone wall, no ring or door.
+		var colour := Color(0.3, 0.9, 0.4) if _ghost_ok else Color(0.95, 0.3, 0.25)
 		var cell := NavGrid.CELL
 		# Wall ring and door, so you can see the shape before placing.
 		draw_rect(_ghost.grow(-cell), Color(colour, 0.6), false, 1.0)

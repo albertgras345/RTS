@@ -77,6 +77,14 @@ var demolish_progress := 0.0:
 		_sync_nav(old)
 		queue_redraw()
 
+## Where units made here walk to once they appear, in world coordinates;
+## Vector2.INF for none. Only used when can_rally() is true. Set by the
+## server (Game.request_rally), replicated so the owner sees the marker.
+@export var rally_point := Vector2.INF:
+	set(value):
+		rally_point = value
+		queue_redraw()
+
 ## True once every block has stood at least once. Only then does the
 ## building do its job (camps accept goods, storage spawns its cart...).
 @export var is_complete := false:
@@ -216,6 +224,25 @@ func damage_block(index: int, amount: int) -> void:
 		queue_free()
 
 
+## Sum of every block's max hp.
+func max_total_hp() -> int:
+	var sum := 0
+	for i in _blocks.size():
+		sum += max_hp_of(i)
+	return sum
+
+
+## Seconds left on a server timer, rounded to 0.1 s so the replicated value
+## changes at most ten times a second. 0 for no timer.
+static func seconds_left(timer: SceneTreeTimer) -> float:
+	return snappedf(timer.time_left, 0.1) if timer != null and timer.time_left > 0.0 else 0.0
+
+
+## Sum of every block's hp.
+func total_hp() -> int:
+	return _total_hp()
+
+
 func _total_hp() -> int:
 	var sum := 0
 	for value in block_hp:
@@ -303,7 +330,7 @@ func _sync_nav(old: PackedByteArray) -> void:
 			continue
 		var kind := NavGrid.Block.OPEN
 		if up:
-			kind = NavGrid.Block.DOOR if i == _door_index else NavGrid.Block.WALL
+			kind = NavGrid.Block.DOOR if is_door(i) else NavGrid.Block.WALL
 		nav.set_block(_blocks[i], kind, owner_peer)
 
 
@@ -352,6 +379,7 @@ func _draw() -> void:
 	var whole := Rect2(Vector2.ZERO, Vector2(size_cells) * cell)
 	if selected:
 		draw_rect(whole.grow(3.0), Color.WHITE, false, 2.0)
+		_draw_rally()
 	if demolish_progress > 0.0:
 		draw_rect(Rect2(whole.position + Vector2(0, -10), Vector2(whole.size.x * demolish_progress, 5)), Color("e0604f"))
 
@@ -371,6 +399,23 @@ func _draw_label(inner: Rect2) -> void:
 		draw_string(font, Vector2(inner.position.x, y), line, HORIZONTAL_ALIGNMENT_CENTER,
 				inner.size.x, size, Color.WHITE if is_complete else Color(1, 1, 1, 0.5))
 		y += height
+
+
+## Placeholder art: a line from the centre to the rally point, a small box
+## and the word "Rally". Only while selected, so only its owner sees it.
+func _draw_rally() -> void:
+	if not can_rally() or rally_point == Vector2.INF:
+		return
+	var target := to_local(rally_point)
+	draw_line(to_local(centre()), target, Color(1, 1, 1, 0.6), 1.0)
+	draw_rect(Rect2(target - Vector2(4, 4), Vector2(8, 8)), Color.WHITE, false, 1.0)
+	draw_string(ThemeDB.fallback_font, target + Vector2(7, 4), "Rally", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color.WHITE)
+
+
+## Whether a right click with this building selected sets its rally point
+## (buildings that make units).
+func can_rally() -> bool:
+	return false
 
 
 ## Text shown on the building. Subclasses add what they hold.

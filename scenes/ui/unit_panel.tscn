@@ -1,0 +1,91 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://scripts/ui/unit_panel.gd" id="1_panel"]
+[ext_resource type="PackedScene" path="res://scenes/ui/build_menu.tscn" id="2_build"]
+
+[node name="UnitPanel" type="PanelContainer"]
+anchors_preset = 2
+anchor_top = 1.0
+anchor_bottom = 1.0
+offset_left = 10.0
+offset_top = -10.0
+offset_right = 10.0
+offset_bottom = -10.0
+grow_vertical = 0
+script = ExtResource("1_panel")
+
+[node name="Row" type="HBoxContainer" parent="."]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="Info" type="VBoxContainer" parent="Row"]
+custom_minimum_size = Vector2(120, 0)
+layout_mode = 2
+theme_override_constants/separation = 4
+
+[node name="Portrait" type="Panel" parent="Row/Info"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(80, 80)
+layout_mode = 2
+size_flags_horizontal = 0
+tooltip_text = ""
+
+[node name="UnitName" type="Label" parent="Row/Info"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_colors/font_color = Color(0.94, 0.9, 0.82, 1)
+theme_override_font_sizes/font_size = 15
+
+[node name="Group" type="Label" parent="Row/Info"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(120, 0)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.94, 0.9, 0.82, 0.7)
+theme_override_font_sizes/font_size = 12
+autowrap_mode = 3
+
+[node name="Equipment" type="VBoxContainer" parent="Row"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_constants/separation = 4
+
+[node name="Title" type="Label" parent="Row/Equipment"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.94, 0.9, 0.82, 1)
+theme_override_font_sizes/font_size = 15
+text = "Equipped"
+
+[node name="WeaponSlot" type="Label" parent="Row/Equipment"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(170, 0)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.94, 0.9, 0.82, 1)
+theme_override_font_sizes/font_size = 13
+
+[node name="ArmorSlot" type="Label" parent="Row/Equipment"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_colors/font_color = Color(0.94, 0.9, 0.82, 1)
+theme_override_font_sizes/font_size = 13
+
+[node name="ShieldSlot" type="Label" parent="Row/Equipment"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_colors/font_color = Color(0.94, 0.9, 0.82, 1)
+theme_override_font_sizes/font_size = 13
+
+[node name="BuildMenu" parent="Row" instance=ExtResource("2_build")]
+unique_name_in_owner = true
+layout_mode = 2
+
+[node name="StatsPopup" type="PanelContainer" parent="."]
+unique_name_in_owner = true
+top_level = true
+visible = false
+mouse_filter = 2
+
+[node name="Stats" type="Label" parent="StatsPopup"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_colors/font_color = Color(0.94, 0.9, 0.82, 1)
+theme_override_font_sizes/font_size = 13

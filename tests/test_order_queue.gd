@@ -79,9 +79,9 @@ func _process(delta: float) -> bool:
 		3:
 			if _time - _mark > 3.0:
 				_check(_worker.position.distance_to(_first) > 60.0, "cleared queue is not carried out")
-				_game.request_place(HOUSE_ID, Vector2i(30, 20), _names, 0, true)
+				_game.request_place(HOUSE_ID, Vector2i(30, 20), _names, 0, Vector2i.ZERO, true)
 				_houses.append(_last_building())
-				_game.request_place(HOUSE_ID, Vector2i(36, 20), _names, 0, true)
+				_game.request_place(HOUSE_ID, Vector2i(36, 20), _names, 0, Vector2i.ZERO, true)
 				_houses.append(_last_building())
 				_check(_houses[0] != _houses[1], "two houses placed")
 				_check(_worker.building_site() == _houses[0], "worker starts the first house")
