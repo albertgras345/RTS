@@ -58,7 +58,7 @@ Buildings are **walled enclosures**, not solid blocks: a rectangle of wall block
 1. **Workers** gather from resource nodes (trees -> wood, rocks -> stone, berry bushes -> food, veins -> metal), carry up to 10 units at a time and drop them **inside** the nearest own camp **for that resource**: lumber camp (wood), quarry (stone), mine (metal), food gatherer (food). Players build them next to the resource clusters. Goods stay in the camp. *Implemented.*
 2. **Storage + cart.** *Implemented.* 2 s after a storage is finished, a **cart** appears in its centre. It loops on its own: it picks the own finished camp holding the most, loads up to 40, drives into the storage and unloads. Only then do the goods count as stock (top bar). Right-click a camp with the cart selected for a **priority pickup**, own or enemy (stealing). After delivering it, the cart goes back to its loop. To steal, the cart has to get inside, so the enemy door or a wall must be broken first. Carts have 150 hp, can't fight and can be destroyed. Right-click your storage to send the cart home; a plain move order is followed, then it resumes the loop.
 3. From the warehouse, goods go to **production buildings**. The first one is the forge (below); refining (metal ore -> iron) is still to come.
-4. **Forge and armoury.** *Implemented.* The forge makes **gear**: every weapon, armour and shield in Equipment is an item (`Gear`). Carts keep the forge stocked from their storage, up to 40 wood, 30 food and 80 metal (more if the chosen item needs twice that); what they take leaves the stock. It makes one item at a time out of those inputs and keeps up to 10 finished items until a cart takes them to the nearest **armoury** (new building, 5 x 5). The info panel shows what it is making, its inputs and its finished gear, and has a **Make** list: Auto, or one item. Auto makes, of the items it may and can afford, the one the barracks loadouts lack most (one per troop slot, minus what is in stock in the forge and armouries); if none lacks anything, the one with the fewest in stock. Only tier 1 can be made until research (church) unlocks more. A broken forge pauses.
+4. **Forge and armoury.** *Implemented.* The forge makes **gear**: every weapon, armour and shield in Equipment is an item (`Gear`). Carts keep the forge stocked from their storage, up to 40 wood, 30 food and 80 metal (more if the chosen item needs twice that); what they take leaves the stock. It makes one item at a time out of those inputs and keeps up to 10 finished items until a cart takes them to the nearest **armoury** (new building, the size of the forge). The info panel shows what it is making, its inputs and its finished gear, and has a **Make** list: Auto, or one item. Auto makes, of the items it may and can afford, the one the barracks loadouts lack most (one per troop slot, minus what is in stock in the forge and armouries); if none lacks anything, the one with the fewest in stock. Only tier 1 can be made until research (church) unlocks more. A broken forge pauses.
    - Idle carts take turns between three jobs: camps -> storage, storage -> forge, forge -> armoury. Gear has its own room in a cart (10 items) and always goes to an armoury.
    - Gear can be stolen like goods: right-click an enemy armoury (or any forge) with a cart once you are inside. A removed or destroyed forge or armoury drops its gear (and the forge its inputs) as a pile any cart can take.
 
@@ -141,10 +141,45 @@ Armour: protection is damage taken off each hit of that type. **Maneuverability*
 **Shield** (needs a one-handed weapon, weight 5, more types and tiers to come): blocks 30% of the hits that come from the front (120 deg ahead of where the troop faces: what it fights, else where it walks), arrows included. A blocked cut or thrust does nothing; a blocked blunt hit still does 20%. Each block has a 10% chance of breaking the shield: the troop remembers it (`Unit.lost_shield`) and can get the same one back paying only for it (`Unit.restore_shield()`, to be offered as "recover shield" by production).
 
 Each player starts with 8 workers and 5 troops (provisional, to try the weapons): sword + shield + mail, mace + shield + gambeson, spear + hardened leather, axe + gambeson, bow + hardened leather. Equipping in game (UI, and items coming from production) is still to do: the server API is `Unit.equip()`, `Unit.restore_shield()` and `Unit.can_mount()`.
+
+### Unit designs
+
+A **unit design** (`UnitPreset`) says what a troop carries in each slot: **main hand** (weapon), **off hand** (shield; a two-handed weapon takes both hands) and **armour**. Each has a name (up to 32 letters) and short notes (up to 200). No mount slot: horses come from a stable, and any troop with a one-handed weapon can mount one in the match (right click on the horse).
+
+- Made in the **Unit designer** (main menu), before a match. Name and notes on top, then the troop drawn exactly as a match draws it (`Unit.draw_troop`, it changes as you equip it), then the slots as icons. Clicking a slot opens a bar with every item for it, with its tier. On the right: what the design needs (the highest tier among its items), its stats (damage, reach, attack speed, protection, weight, speed, whether it can ride) and its damage per hit against every armour.
+- Saved on the player's own computer (`user://unit_presets.json`), items by name, so new items don't break old designs.
+- Built-in designs (can be copied, not changed or deleted): Sword and shield, Spearman, Archer.
+- Your **king** sits fixed above the designs: clicking him shows his looks (crown, metal, cape) instead of gear slots, and his name instead of a design name. See Winning and losing.
+- Still to do (production): sending a player's designs to the server and equipping recruits from them, paying for the items.
+
 ## Movement
 
 - Paths: see `NavGrid` under Buildings (walls and doors).
 - A group sent somewhere forms up facing the way it travelled: melee in front, ranged behind, workers at the back. Units keep their left/right order so they don't cross.
+- **Who pushes whom** (`Unit._separate`), loosely after RimWorld:
+  - A walking unit passes through its allies, and nobody is shoved by an ally walking past. Allies that are standing push each other gently apart, so a group spreads out once it stops. A unit fighting (melee or shooting) is not pushed by allies.
+  - Enemies block: a unit walking into an enemy stops at its edge or slides round it; the enemy it walks into doesn't move. So troops can hold a line or a gap.
+  - Melee troops already close to their target stay at that distance instead of stepping back to their spot round it.
+- Nearby checks (pushing apart, picking a target, spotting threats) use `UnitGrid`, units bucketed in 48 px squares and rebuilt once per physics frame, so they only look at units close by.
+
+## Fauna (wild animals)
+
+Realistic European wildlife, no fantasy beasts. Animals belong to nobody (`Animal.NEUTRAL`, owner 0), live round a home spot and are run by the server like any unit (`scripts/units/animal.gd`). *First version implemented.*
+
+| Animal | HP | Walk / run | Bite | Group | Temper | Carcass food |
+|--------|----|-----------|------|-------|--------|--------------|
+| Deer | 35 | 60 / 185 | - | herd of 3-5 | Shy: runs from anyone within 130 px, and from whoever hits it | 100 |
+| Boar | 70 | 55 / 150 | 10 piercing, every 1.2 s | 1-2 | Defensive: charges whoever hurts it | 150 |
+| Wolf | 50 | 70 / 165 | 9 cutting, every 1.0 s | pack of 2-3 | Predator: attacks people within 150 px while in its territory (260 px round its den); the pack joins in; under 30% hp it runs | none |
+
+- **Hunting**: right-click an animal to attack it, like an enemy unit. Bows suit deer, which outrun everything on foot. Troops never chase deer or boars on their own, but they do fight wolves (and any animal that is attacking) on sight. Workers can be ordered to attack too (3 damage).
+- **Leash**: a boar or wolf drops a chase once it or its target is more than 380 px from home, and walks back.
+- **Carcass**: a dead deer or boar leaves a carcass where it fell: a food resource workers gather like berries and take to a food gatherer. It doesn't rot: it stays until gathered.
+- **Where they live** (`scripts/game/fauna.gd`): placed once by the server at match start, point-symmetric like the map. Deer herds by woods and berries, boars in the woods, both at least 16 cells from any base; wolf packs at least 22 cells out, so towards the middle. Per half map on 128 x 72: 3 deer herds, 2 boar groups, 1 wolf pack; bigger maps get more. None on the plain test map.
+- Animals don't block building placement; one standing where a building goes is moved out. They can't pass anyone's doors.
+- Debug menu (F1): spawn a deer herd, two boars or a wolf pack at the screen centre.
+- Sprites seen from above, head up, turned to where the animal faces: `assets/sprites/units/deer|boar|wolf.png`; carcasses `assets/sprites/resources/<animal>_carcass.png`. Cut from `assets/sprites/source/fauna.png`. Minimap: small tan dots.
+- Later: animals that don't come back once hunted out vs. slow respawn; horses or hunting dogs; wolves preying on deer and on undefended sheep/livestock; pelts or hides as a resource; a "hunter" worker job that kills and gathers by itself.
 
 ## AI
 
@@ -153,13 +188,14 @@ Two separate layers:
 - **Strategic AI** (`scripts/ai/strategic_ai.gd`): a computer-controlled enemy *player*. It gives orders to its side like a human would. "Play vs AI" in the lobby (or `-- --ai`) hosts a match against one. Every second: it builds one thing at a time (a camp next to each resource cluster: wood, food, stone, metal; then a storage in its base) with up to 3 idle workers, sends the other idle workers to gather for its finished camps, defends if an enemy comes within 320 px of its base, waits at a rally point for the first 120 s, then hunts the nearest enemy. No troop production or retreating yet.
 - **Tactical AI** (`scripts/ai/tactical_ai.gd`): how each *troop* fights. Every troop has it, whether a human or the strategic AI owns it. Troops don't just walk straight at the nearest enemy:
   - **Target choice**: a troop that picks its own target prefers close, wounded enemies that few allies are already hitting; melee troops go for enemy archers first, workers last. It reconsiders every 0.5 s and only switches for a clearly better target. A target the player ordered is never changed.
-  - **Surround**: melee troops on the same target spread round it (up to 70° apart) instead of piling up on one side, keeping their order round it.
+  - **Surround**: melee troops on the same target spread round it (up to 70° apart) instead of piling up on one side, keeping their order round it. They never back off to do it: one already closer than its spot keeps that distance. Each keeps its spot until the fight changes (another target, or an attacker joins or leaves), so big fights don't jitter.
   - **Keep distance**: ranged troops shoot from where they stand if in range; while reloading they step back from melee enemies closer than 90 px.
   - Not yet: retreating when badly hurt, protecting weaker allies, using terrain.
 
 ## Winning and losing
 
 - Each player starts with a **king** (sword, shield, mail, 200 hp, drawn with a crown) next to their troops. He doesn't count towards the troop cap and the strategic AI keeps him at home.
+- **The king's look** (`KingLook`) is each player's choice, made at the top of the unit designer: crown (spiked, jewelled, circlet, helm), its metal (gold, silver, bronze, iron), a cape (none or six colours) and an optional name, shown in the unit panel instead of "King". Saved in `user://king.json`. When a match starts each client sends it to the server (`Game.request_king_look`, cleaned by `KingLook.from_dict`, only ever for the sender's own king), the host uses its own, and it replicates to everyone. Purely cosmetic: every king has the same gear and hp. The AI's king keeps the default look.
 - A player **loses** when their king dies, when they surrender (Esc menu) or when they leave. Nothing of theirs is removed: their units stop where they stand and can't be ordered, and their buildings stop producing.
 - When only one player is left, they **win** and the match **freezes** for everyone: units, buildings, piles and resources stay exactly as they were. Each player gets a "You won" / "You lost" window with **Return** (main menu) and **View map**, which closes the window so they can look round with the camera (WASD, wheel), with a small "Return to menu" button in the top-right corner. If the host returns to the menu, the others keep their frozen map.
 - With 3 or more players, a defeated player sees "You lost" while the others play on.
@@ -171,11 +207,14 @@ Two separate layers:
 
 ## Maps
 
-- The map is 128 x 72 cells (3072 x 1728 px). The host picks it in the lobby ("Map: Random / Riverlands / Highlands"); quick testing: `-- --host --map=highlands --seed=123`. The map name and seed are printed when a match starts, so a map can be replayed exactly.
+- **Grid**: nav cells are 12 px (`NavGrid.CELL`). Buildings are made of wall blocks of 2 x 2 cells (`Building.WALL_BLOCK`, so they look as before on a finer placement grid), stone wall blocks are 4 x 4 cells, and maps are drawn in tiles of 2 x 2 cells (`GameMap.TILE_CELLS`, 24 px).
+- **Sizes** (all square): small 96 x 96 tiles (2304 x 2304 px), medium 192 x 192 (4 times the area, the default) and large 288 x 288 (9 times). The host picks map and size in the lobby ("Map: Random / Riverlands / Highlands", "Size: Small / Medium / Large"); quick testing: `-- --host --map=highlands --size=large --seed=123`. Bigger sizes scale the same template: bases keep their place relative to the map, and there are more forests, ridges, lakes, fords and resource spots. `NavGrid.map_size` holds the current size in cells. The map, size and seed are printed when a match starts, so a map can be replayed exactly.
+- **Minimap**: square, flush in the bottom-right corner; buildings are squares, units are dots.
 - **Method** (`scripts/game/game_map.gd`): one hand-made template per map, like Age of Empires random map scripts, with seeded randomness for the details. Each map is **point-symmetric** (the bottom half is the top half turned 180 degrees), so facing bases get the same ground and resources. A flood fill checks every base reaches the others; a map that fails is drawn again. Considered and not used: pure noise terrain (hard to keep fair and readable), wave function collapse and search-based generation (more work than two maps need).
-- **Sync**: only the server picks the map id and seed. Each client gets the two numbers when it joins and builds the same terrain itself (integer-only randomness). Resource nodes come through the usual spawner.
+- **Sync**: only the server picks the map id and seed. Each client gets the map id, size and seed when it joins and builds the same terrain itself (integer-only randomness). Resource nodes come through the usual spawner.
 - **Terrain**: water and rock block units and buildings (NavGrid walls with owner 0); fords, dirt and dark grass are walkable. Bases (12 cells around each start) are always clear and get the standard resource clusters, slightly shifted each match.
 - **Riverlands**: west against east, a 4-cell river winds down the middle with 2 to 5 fords; woods on both banks, berries near the river, a stone and a metal spot per side.
 - **Highlands**: rocky ridges with passes, small lakes, and a ring of rock around the centre (open north/south or east/west, sometimes both) holding rich stone and metal.
+- **Resources on the map**: trees come packed in groves and forests. Stone and metal are **rocks**: several square blocks on touching cells (stone 60, metal 50 each). Blocks are solid, so units walk around a rock; a block breaks when mined out, opening its cell. Workers mine a rock from the outside in: one sent to an inner block takes the nearest exposed one. Each base gets a grove, one stone rock and one metal rock, plus its berry bushes.
 - Up to 4 bases per map: 0 vs 1 is the 2-player match (opposite corners), 2 and 3 are for more players. With fewer players, the empty bases' resources are free to take.
 - Headless tests that start a match use a plain "Open" map (the old fixed bases, no obstacles), which `Game.map_choice` defaults to.

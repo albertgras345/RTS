@@ -1,8 +1,10 @@
 extends CanvasLayer
-## First screen: Play (goes to the host/join lobby) and Exit game.
+## First screen: Play (goes to the host/join lobby), Unit designer and
+## Exit game.
 ## Placeholder look until real art.
 
 signal play_requested
+signal designer_requested
 
 
 func _ready() -> void:
@@ -24,6 +26,7 @@ func _ready() -> void:
 	title.add_theme_font_size_override("font_size", 36)
 	box.add_child(title)
 	box.add_child(_button("Play", func() -> void: play_requested.emit()))
+	box.add_child(_button("Unit designer", func() -> void: designer_requested.emit()))
 	box.add_child(_button("Exit game", func() -> void: get_tree().quit()))
 
 

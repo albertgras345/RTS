@@ -2,12 +2,13 @@ extends SceneTree
 ## Headless map generation test (GameMap), no network.
 ## Run: godot --headless --path . -s tests/test_map_gen.gd
 ## Exits with code 0 if every check passes, 1 otherwise.
-## For each map and several seeds:
+## For each map, size and several seeds:
 ## - the same id and seed give exactly the same map (peers stay in sync),
 ## - different seeds give different maps,
 ## - the map is point-symmetric (fair) and every base reaches the others,
 ## - no resource sits on water or rock, bases are clear and have every resource,
 ## - Riverlands has a river with fords, Highlands has rock and no river,
+## - medium and large maps are 2x and 3x as wide and tall, with more of everything,
 ## - the open map the match tests use has no obstacles.
 
 const SEEDS: Array[int] = [1, 2, 3, 42, 1234, 99991, 2147483000]
@@ -19,8 +20,10 @@ var _failures := 0
 
 func _initialize() -> void:
 	for map_id in GameMap.NAMES.size():
-		for seed_value in SEEDS:
-			_check_map(map_id, seed_value)
+		for size_id in GameMap.SIZE_NAMES.size():
+			# Fewer seeds for the bigger (slower) sizes.
+			for seed_value in SEEDS.slice(0, SEEDS.size() if size_id == 0 else 3):
+				_check_map(map_id, seed_value, size_id)
 		_check_variation(map_id)
 	_check_maps_differ()
 	var open := GameMap.generate(GameMap.Id.OPEN, 5)
@@ -36,10 +39,12 @@ func _check(ok: bool, what: String) -> void:
 		printerr("FAIL: " + what)
 
 
-func _check_map(map_id: int, seed_value: int) -> void:
-	var label := "%s seed %d" % [GameMap.NAMES[map_id], seed_value]
-	var map := GameMap.generate(map_id, seed_value)
-	var again := GameMap.generate(map_id, seed_value)
+func _check_map(map_id: int, seed_value: int, size_id: int) -> void:
+	var label := "%s %s seed %d" % [GameMap.NAMES[map_id], GameMap.SIZE_NAMES[size_id], seed_value]
+	var map := GameMap.generate(map_id, seed_value, size_id)
+	var again := GameMap.generate(map_id, seed_value, size_id)
+	var area := map.scale * map.scale
+	_check(map.size == Vector2i(96, 96) * (size_id + 1), label + ": size")
 	_check(map.terrain == again.terrain, label + ": same seed, same terrain")
 	_check(str(map.resources) == str(again.resources), label + ": same seed, same resources")
 	_check(map.spawns == again.spawns, label + ": same seed, same spawns")
@@ -47,27 +52,27 @@ func _check_map(map_id: int, seed_value: int) -> void:
 	_check(map.spawns.size() == 4, label + ": 4 bases")
 
 	var symmetric := true
-	for y in NavGrid.SIZE.y:
-		for x in NavGrid.SIZE.x:
+	for y in map.size.y:
+		for x in map.size.x:
 			var cell := Vector2i(x, y)
-			if map.terrain_at(cell) != map.terrain_at(GameMap.mirror(cell)):
+			if map.terrain_at(cell) != map.terrain_at(map.mirror(cell)):
 				symmetric = false
 	_check(symmetric, label + ": terrain is point-symmetric")
 	for i in range(0, map.spawns.size(), 2):
-		_check(map.spawns[i + 1] == GameMap.mirror(map.spawns[i]), label + ": facing bases mirror each other")
+		_check(map.spawns[i + 1] == map.mirror(map.spawns[i]), label + ": facing bases mirror each other")
 
 	var cells := {}
 	for entry: Array in map.resources:
 		cells[entry[1]] = entry[0]
 		_check(not map.is_blocked(entry[1]), label + ": resource on open ground")
 	for entry: Array in map.resources:
-		_check(cells.get(GameMap.mirror(entry[1]), -1) == entry[0], label + ": every resource has its mirror")
+		_check(cells.get(map.mirror(entry[1]), -1) == entry[0], label + ": every resource has its mirror")
 
 	for spawn in map.spawns:
 		var clear := true
 		for dx in range(-GameMap.BASE_CLEAR, GameMap.BASE_CLEAR + 1):
 			for dy in range(-GameMap.BASE_CLEAR, GameMap.BASE_CLEAR + 1):
-				if map.is_blocked(spawn + Vector2i(dx, dy)) and GameMap.in_map(spawn + Vector2i(dx, dy)):
+				if map.is_blocked(spawn + Vector2i(dx, dy)) and map.in_map(spawn + Vector2i(dx, dy)):
 					clear = false
 		_check(clear, label + ": base %s has no water or rock" % spawn)
 		var types := {}
@@ -86,16 +91,16 @@ func _check_map(map_id: int, seed_value: int) -> void:
 		ford += 1 if byte == GameMap.Terrain.FORD else 0
 		rock += 1 if byte == GameMap.Terrain.ROCK else 0
 	if map_id == GameMap.Id.RIVERLANDS:
-		_check(water > 200 and ford >= 16, label + ": river with fords (water %d, ford %d)" % [water, ford])
+		_check(water > 200 * map.scale and ford >= 16, label + ": river with fords (water %d, ford %d)" % [water, ford])
 		# The river splits west from east: without the fords there is no way across.
-		var dry := GameMap.generate(map_id, seed_value)
+		var dry := GameMap.generate(map_id, seed_value, size_id)
 		for i in dry.terrain.size():
 			if dry.terrain[i] == GameMap.Terrain.FORD:
 				dry.terrain[i] = GameMap.Terrain.WATER
 		_check(not dry.reachable_from(dry.spawns[0]).has(dry.spawns[1]), label + ": only the fords cross the river")
 	else:
-		_check(rock > 150 and ford == 0, label + ": ridges and no river (rock %d)" % rock)
-	_check(map.resources.size() > 60 and map.resources.size() < 260, label + ": %d resources" % map.resources.size())
+		_check(rock > 150 * area and ford == 0, label + ": ridges and no river (rock %d)" % rock)
+	_check(map.resources.size() > 60 * area and map.resources.size() < 340 * area, label + ": %d resources" % map.resources.size())
 
 
 func _check_variation(map_id: int) -> void:
