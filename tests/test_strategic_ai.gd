@@ -41,12 +41,12 @@ class FakeGame extends Node2D:
 		add_child(resources)
 		add_child(buildings)
 
-	func can_place(type_id: int, origin: Vector2i) -> bool:
+	func can_place(type_id: int, origin: Vector2i, _peer_id := 0, _size := Vector2i.ZERO, gap := 0) -> bool:
 		var rect := Rect2i(origin, BuildingTypes.size_of(type_id))
 		if not Rect2i(Vector2i.ZERO, NavGrid.map_size).encloses(rect):
 			return false
 		for building: Building in buildings.get_children():
-			if building.footprint().grow(1).intersects(rect):
+			if building.footprint().grow(gap).intersects(rect):
 				return false
 		var world_rect := Rect2(Vector2(rect.position) * NavGrid.CELL, Vector2(rect.size) * NavGrid.CELL)
 		for node: ResourceNode in resources.get_children():

@@ -2,7 +2,7 @@ class_name WallMenu
 extends CanvasLayer
 ## Small panel at the bottom of the screen while one of our stone walls is
 ## selected: the selected block's state and a "Door" button that turns that
-## block into a keep door.
+## block into a door.
 
 signal door_requested
 
@@ -33,7 +33,7 @@ func _ready() -> void:
 	_door.icon = Sprites.texture("icons/door")
 	_door.add_theme_constant_override("icon_max_width", 20)
 	_door.focus_mode = Control.FOCUS_NONE
-	_door.tooltip_text = "Turn this block of the keep wall into a door your units can use."
+	_door.tooltip_text = "Turn this block of the wall into a door your units can use."
 	_door.pressed.connect(func() -> void: door_requested.emit())
 	box.add_child(_door)
 	_panel.hide()
@@ -65,9 +65,9 @@ func _process(_delta: float) -> void:
 		lines.append("Close a ring of walls to make a keep")
 	lines.append("Hold Delete to demolish this block" if wall.is_complete else "C cancels this block")
 	_info.text = "\n".join(lines)
-	_door.disabled = not (wall.is_complete and in_keep and not door)
-	if not wall.is_complete or not in_keep:
-		_door.text = "Door (keep walls only)"
+	_door.disabled = not wall.is_complete or door
+	if not wall.is_complete:
+		_door.text = "Door (finish the wall first)"
 	elif door:
 		_door.text = "Door (already a door)"
 	else:

@@ -711,11 +711,12 @@ func _update_ghost() -> void:
 
 
 ## True if building `type_id` fits with its top-left at `origin`: inside the
-## map, not on water or rock, at least one free cell from other buildings, and no resource inside.
-## A stone wall (`size` = its dragged footprint) may touch our other stone
-## walls, so they can close a keep.
+## map, not on water or rock, not overlapping another building, and no
+## resource inside. Buildings and walls may touch each other; `gap` asks for
+## that many free cells around other buildings instead (the AI keeps 1 so
+## it never walls in its own doors). `size` is a stone wall's dragged footprint.
 ## Runs on every peer (for the green/red ghost) and on the server to check.
-func can_place(type_id: int, origin: Vector2i, peer_id := 0, size := Vector2i.ZERO) -> bool:
+func can_place(type_id: int, origin: Vector2i, peer_id := 0, size := Vector2i.ZERO, gap := 0) -> bool:
 	if peer_id == 0:
 		peer_id = multiplayer.get_unique_id() if multiplayer.has_multiplayer_peer() else 1
 	if type_id < 0 or type_id >= BuildingTypes.LIST.size():
@@ -731,7 +732,6 @@ func can_place(type_id: int, origin: Vector2i, peer_id := 0, size := Vector2i.ZE
 	if map and map.is_area_blocked(rect):
 		return false
 	for building: Building in buildings.get_children():
-		var gap := 0 if wall and building is StoneWall and building.owner_peer == peer_id else 1
 		if building.footprint().grow(gap).intersects(rect):
 			return false
 	var world_rect := Rect2(Vector2(rect.position) * NavGrid.CELL, Vector2(rect.size) * NavGrid.CELL)
@@ -811,8 +811,8 @@ func add_keep_door() -> void:
 		request_keep_door.rpc_id(1, wall.name, _selected_point)
 
 
-## Runs on the server. Only the owner's finished walls that close a keep get
-## a door.
+## Runs on the server. Any finished stone wall of the sender's gets a door,
+## whether it closes a keep or stands alone.
 @rpc("any_peer", "call_local", "reliable")
 func request_keep_door(wall_name: String, point: Vector2) -> void:
 	if not multiplayer.is_server():
@@ -823,9 +823,7 @@ func request_keep_door(wall_name: String, point: Vector2) -> void:
 	var wall := buildings.get_node_or_null(NodePath(wall_name)) as StoneWall
 	if not is_active(sender) or wall == null or wall.owner_peer != sender or not wall.is_complete or wall.is_queued_for_deletion():
 		return
-	keeps.refresh()
-	if keeps.is_keep_wall(wall):
-		wall.add_door_at(point)
+	wall.add_door_at(point)
 
 
 ## Server only: removes block `block` of `wall`. What is left on either
