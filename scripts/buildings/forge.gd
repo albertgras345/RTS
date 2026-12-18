@@ -89,23 +89,38 @@ func has_inputs(item: int) -> bool:
 	return true
 
 
-## Auto: of the items we may make and have inputs for, the one with the
-## fewest in stock (here and in our armouries). Ties go to the cheaper tier,
-## then to the list order.
+## Auto: of the items we may make and have inputs for, the one our
+## barracks' loadouts lack most (one per troop slot, minus what is in stock
+## here and in our armouries); when none lacks anything, the one with the
+## fewest in stock. Ties go to the cheaper tier, then to the list order.
 func _auto_pick() -> int:
 	var stock := output.duplicate()
 	for armoury: Armoury in get_tree().get_nodes_in_group("armouries"):
 		if armoury.owner_peer == owner_peer:
 			for item in Gear.count():
 				stock[item] += armoury.gear[item]
+	var demand := Gear.empty()
+	for barracks: Building in get_tree().get_nodes_in_group("buildings"):
+		if barracks is Barracks and barracks.owner_peer == owner_peer and barracks.is_complete:
+			for item in Gear.items_of_loadout((barracks as Barracks).wanted()):
+				demand[item] += (barracks as Barracks).slots
 	var best := Gear.NONE
 	for item in Gear.count():
 		if not can_make(item) or not has_inputs(item):
 			continue
-		if best == Gear.NONE or stock[item] < stock[best] \
-				or (stock[item] == stock[best] and Gear.tier(item) < Gear.tier(best)):
+		if best == Gear.NONE or _better(item, best, stock, demand):
 			best = item
 	return best
+
+
+func _better(item: int, than: int, stock: PackedInt32Array, demand: PackedInt32Array) -> bool:
+	var lack := maxi(demand[item] - stock[item], 0)
+	var lack_than := maxi(demand[than] - stock[than], 0)
+	if lack != lack_than:
+		return lack > lack_than
+	if stock[item] != stock[than]:
+		return stock[item] < stock[than]
+	return Gear.tier(item) < Gear.tier(than)
 
 
 ## Server only: what carts should still bring, per ResourceNode.Type: up to

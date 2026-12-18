@@ -33,6 +33,9 @@ properties/8/replication_mode = 2
 properties/9/path = NodePath(".:rally_point")
 properties/9/spawn = true
 properties/9/replication_mode = 2
+properties/10/path = NodePath(".:gear_loadout")
+properties/10/spawn = true
+properties/10/replication_mode = 2
 
 [node name="Barracks" type="Node2D"]
 script = ExtResource("1_barracks")
