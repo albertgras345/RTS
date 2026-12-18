@@ -18,7 +18,10 @@ const BUILDINGS := {
 	"Church": [150, 120, 0, 0],
 	"Forge": [80, 60, 0, 30],
 	"Stone wall": [0, 40, 0, 0],
+	"Armoury": [80, 40, 0, 0],
 }
+## Gear costs and forging times are in Gear (COSTS, TIMES): the forge reads
+## them, and BuildingTypes (which Prices reads) loads the forge.
 
 
 ## The cost of building type `id` (a BuildingTypes.LIST index).

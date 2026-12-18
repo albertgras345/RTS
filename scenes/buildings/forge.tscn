@@ -27,6 +27,21 @@ properties/6/replication_mode = 2
 properties/7/path = NodePath(".:door_side")
 properties/7/spawn = true
 properties/7/replication_mode = 0
+properties/8/path = NodePath(".:inputs")
+properties/8/spawn = true
+properties/8/replication_mode = 2
+properties/9/path = NodePath(".:output")
+properties/9/spawn = true
+properties/9/replication_mode = 2
+properties/10/path = NodePath(".:order")
+properties/10/spawn = true
+properties/10/replication_mode = 2
+properties/11/path = NodePath(".:making")
+properties/11/spawn = true
+properties/11/replication_mode = 2
+properties/12/path = NodePath(".:making_left")
+properties/12/spawn = true
+properties/12/replication_mode = 2
 
 [node name="Forge" type="Node2D"]
 script = ExtResource("1_forge")

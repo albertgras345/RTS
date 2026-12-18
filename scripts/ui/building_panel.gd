@@ -14,6 +14,9 @@ const TEXT_COLOUR := Color("f0e6d2")
 @onready var body: Label = %Body
 
 var _building: Building = null
+## Forge: what to make (first entry Auto, then every Gear item).
+var _order_row: HBoxContainer
+var _order_box: OptionButton
 
 
 func _ready() -> void:
@@ -32,6 +35,24 @@ func _ready() -> void:
 	title.custom_minimum_size.y = 26.0
 	title.draw.connect(_draw_emblem)
 	body.add_theme_color_override("font_color", TEXT_COLOUR)
+	_order_row = HBoxContainer.new()
+	_order_row.name = "OrderRow"
+	var make := Label.new()
+	make.text = "Make:"
+	make.add_theme_color_override("font_color", TEXT_COLOUR)
+	make.add_theme_font_size_override("font_size", 13)
+	_order_row.add_child(make)
+	_order_box = OptionButton.new()
+	_order_box.name = "Order"
+	_order_box.focus_mode = Control.FOCUS_NONE
+	_order_box.add_theme_font_size_override("font_size", 13)
+	_order_box.add_item("Auto", 0)
+	for item in Gear.count():
+		_order_box.add_item("%s (tier %d)" % [Gear.name_of(item), Gear.tier(item)], item + 1)
+	_order_box.item_selected.connect(_on_order_selected)
+	_order_row.add_child(_order_box)
+	_order_row.hide()
+	body.get_parent().add_child(_order_row)
 	panel.hide()
 
 
@@ -55,7 +76,31 @@ func _refresh() -> void:
 		title.text = title_of(_building)
 		title.queue_redraw()
 	body.text = describe(_building)
+	_refresh_order()
 	panel.show()
+
+
+## The forge's "Make" choice: only for our own forge; locked tiers greyed out.
+func _refresh_order() -> void:
+	var forge := _building as Forge
+	_order_row.visible = forge != null and forge.is_complete
+	if not _order_row.visible or _order_box.get_popup().visible:
+		return
+	var game := get_tree().get_first_node_in_group("game")
+	for item in Gear.count():
+		var unlocked: int = game.my_gear_tier(Gear.track(item)) if game else Gear.BASE_TIER
+		_order_box.set_item_disabled(item + 1, Gear.tier(item) > unlocked)
+	var index := _order_box.get_item_index(forge.order + 1)
+	if _order_box.selected != index:
+		_order_box.select(index)
+
+
+func _on_order_selected(index: int) -> void:
+	var forge := _building as Forge
+	var game := get_tree().get_first_node_in_group("game")
+	if forge == null or game == null:
+		return
+	game.request_forge_order.rpc_id(1, forge.name, _order_box.get_item_id(index) - 1)
 
 
 func _draw_emblem() -> void:
@@ -94,6 +139,10 @@ static func describe(building: Building) -> String:
 		lines.append("Cart: %s" % cart_text(storage))
 	elif building is Producer:
 		lines.append_array(slot_lines(building as Producer))
+	elif building is Forge:
+		lines.append_array(forge_lines(building as Forge))
+	elif building is Armoury:
+		lines.append("Gear: %s" % Gear.text((building as Armoury).gear))
 	elif building is Stable:
 		var stable := building as Stable
 		lines.append("Riderless horses: %d / %d" % [stable.riderless, Stable.MAX_HORSES])
@@ -139,6 +188,19 @@ static func slot_lines(producer: Producer) -> PackedStringArray:
 		else:
 			text = "next in %.1f s" % value
 		lines.append("  Slot %d: %s" % [slot + 1, text])
+	return lines
+
+
+static func forge_lines(forge: Forge) -> PackedStringArray:
+	var lines: PackedStringArray = []
+	if forge.making != Gear.NONE:
+		lines.append("Making: %s, %.1f s left" % [Gear.name_of(forge.making), forge.making_left])
+	elif Gear.total(forge.output) >= Forge.OUTPUT_CAP:
+		lines.append("Waiting: full, a cart must take the gear to an armoury")
+	elif forge.is_complete:
+		lines.append("Waiting for inputs (carts bring them from the storage)")
+	lines.append("Inputs: %s" % goods_text(forge.inputs))
+	lines.append("Ready for a cart: %s" % Gear.text(forge.output))
 	return lines
 
 

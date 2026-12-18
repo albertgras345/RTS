@@ -14,6 +14,7 @@ const STABLE_SCENE := preload("res://scenes/buildings/stable.tscn")
 const STONE_WALL_SCENE := preload("res://scenes/buildings/stone_wall.tscn")
 const CHURCH_SCENE := preload("res://scenes/buildings/church.tscn")
 const FORGE_SCENE := preload("res://scenes/buildings/forge.tscn")
+const ARMOURY_SCENE := preload("res://scenes/buildings/armoury.tscn")
 const CAMP_SIZE := Vector2i(4, 4)
 const STORAGE_SIZE := Vector2i(6, 6)
 
@@ -36,14 +37,15 @@ const LIST := [
 		"loadouts": [[Equipment.Weapon.NONE, Equipment.Armor.NONE, Equipment.Shield.NONE]]},
 	# One horse every 8 s while it has fewer than 5 riderless horses.
 	{"name": "Stable", "scene": STABLE_SCENE, "size": Vector2i(6, 6), "accepts": -1},
-	# Placeholders with no function yet: research (church), metal refining
-	# and weapons (forge).
+	# Research (church, placeholder for now) and gear (forge, see Forge).
 	{"name": "Church", "scene": CHURCH_SCENE, "size": Vector2i(6, 6), "accepts": -1},
 	{"name": "Forge", "scene": FORGE_SCENE, "size": Vector2i(5, 5), "accepts": -1},
 	# Dragged out to any length (see StoneWall); "size" is the ghost before
 	# the drag. A ring of them makes a keep.
 	{"name": "Stone wall", "scene": STONE_WALL_SCENE, "accepts": -1, "wall": true,
 		"size": Vector2i(StoneWall.DEFAULT_BLOCKS * StoneWall.BLOCK, StoneWall.THICKNESS)},
+	# Holds the forge's gear until troops pick it up.
+	{"name": "Armoury", "scene": ARMOURY_SCENE, "size": Vector2i(5, 5), "accepts": -1},
 ]
 
 

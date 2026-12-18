@@ -23,6 +23,7 @@ Realistic medieval. No magic or fantasy creatures. Placeholder art is drawn in c
 | Church | 150 | 120 | | |
 | Forge | 80 | 60 | | 30 |
 | Stone wall | | 40 | | |
+| Armoury | 80 | 40 | | |
 
 ## Debug menu (F1)
 
@@ -56,7 +57,31 @@ Buildings are **walled enclosures**, not solid blocks: a rectangle of wall block
 
 1. **Workers** gather from resource nodes (trees -> wood, rocks -> stone, berry bushes -> food, veins -> metal), carry up to 10 units at a time and drop them **inside** the nearest own camp **for that resource**: lumber camp (wood), quarry (stone), mine (metal), food gatherer (food). Players build them next to the resource clusters. Goods stay in the camp. *Implemented.*
 2. **Storage + cart.** *Implemented.* 2 s after a storage is finished, a **cart** appears in its centre. It loops on its own: it picks the own finished camp holding the most, loads up to 40, drives into the storage and unloads. Only then do the goods count as stock (top bar). Right-click a camp with the cart selected for a **priority pickup**, own or enemy (stealing). After delivering it, the cart goes back to its loop. To steal, the cart has to get inside, so the enemy door or a wall must be broken first. Carts have 150 hp, can't fight and can be destroyed. Right-click your storage to send the cart home; a plain move order is followed, then it resumes the loop.
-3. From the warehouse, goods go to **production buildings**: crafting, troop production, refining (e.g. metal ore -> iron). *Later.*
+3. From the warehouse, goods go to **production buildings**. The first one is the forge (below); refining (metal ore -> iron) is still to come.
+4. **Forge and armoury.** *Implemented.* The forge makes **gear**: every weapon, armour and shield in Equipment is an item (`Gear`). Carts keep the forge stocked from their storage, up to 40 wood, 30 food and 80 metal (more if the chosen item needs twice that); what they take leaves the stock. It makes one item at a time out of those inputs and keeps up to 10 finished items until a cart takes them to the nearest **armoury** (new building, 5 x 5). The info panel shows what it is making, its inputs and its finished gear, and has a **Make** list: Auto, or one item. Auto makes, of the items it may and can afford, the one with the fewest in stock. Only tier 1 can be made until research (church) unlocks more. A broken forge pauses.
+   - Idle carts take turns between three jobs: camps -> storage, storage -> forge, forge -> armoury. Gear has its own room in a cart (10 items) and always goes to an armoury.
+   - Gear can be stolen like goods: right-click an enemy armoury (or any forge) with a cart once you are inside. A removed or destroyed forge or armoury drops its gear (and the forge its inputs) as a pile any cart can take.
+
+| Item | Tier | Wood | Food | Metal | Time |
+|------|------|------|------|-------|------|
+| Axe | 1 | 10 | | 10 | 8 s |
+| Spear | 1 | 15 | | 5 | 8 s |
+| Bow | 1 | 20 | | | 8 s |
+| Gambeson | 1 | | 15 | | 8 s |
+| Hardened leather | 1 | | 20 | | 8 s |
+| Sword | 2 | 5 | | 20 | 14 s |
+| Mace | 2 | 5 | | 20 | 14 s |
+| Crossbow | 2 | 20 | | 15 | 14 s |
+| Mail | 2 | | | 30 | 14 s |
+| Scale | 2 | | 5 | 35 | 14 s |
+| Lamellar | 2 | 5 | 5 | 30 | 14 s |
+| Round shield | 2 | 15 | | 5 | 14 s |
+| Halberd | 3 | 10 | | 35 | 22 s |
+| Brigandine | 3 | | 10 | 40 | 22 s |
+| Half plate | 3 | | | 50 | 22 s |
+| Full plate | 3 | | | 70 | 22 s |
+
+Food stands in for cloth and leather for now. Times follow the debug timer scale.
 
 Carried goods are lost if a worker is given a different resource type. The HUD only counts what is in storage, never what sits in camps.
 

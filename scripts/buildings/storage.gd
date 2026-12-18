@@ -5,6 +5,8 @@ extends Building
 ## drop a load here by hand.
 
 signal received(peer_id: int, type: ResourceNode.Type, amount: int)
+## Goods left the storage (a cart took them to the forge).
+signal taken(peer_id: int, type: ResourceNode.Type, amount: int)
 
 ## Amount held per ResourceNode.Type. Replicated.
 @export var stored := PackedInt32Array():
@@ -61,6 +63,19 @@ func store(type: ResourceNode.Type, amount: int) -> void:
 	s[type] += amount
 	stored = s
 	received.emit(owner_peer, type, amount)
+
+
+## Server only: removes up to `amount` of `type`, returns how much. The
+## stock goes down with it.
+func take(type: ResourceNode.Type, amount: int) -> int:
+	var removed := mini(amount, stored[type])
+	if removed <= 0:
+		return 0
+	var s := stored.duplicate()
+	s[type] -= removed
+	stored = s
+	taken.emit(owner_peer, type, removed)
+	return removed
 
 
 func label() -> String:
