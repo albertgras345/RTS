@@ -41,9 +41,6 @@ enum Armor {
 	BRIGANDINE, HALF_PLATE, FULL_PLATE,
 }
 enum Shield { NONE, ROUND }
-## What a troop rides. A horse comes from a stable (see Horse); riding it
-## makes the troop faster (Unit.MOUNTED_SPEED_FACTOR).
-enum Mount { NONE, HORSE }
 
 const DAMAGE_TYPE_NAMES: Array[String] = ["Cutting", "Piercing", "Blunt"]
 const WEAPON_NAMES: Array[String] = ["Fists", "Axe", "Spear", "Bow", "Sword", "Mace", "Crossbow", "Halberd"]
@@ -52,7 +49,6 @@ const ARMOR_NAMES: Array[String] = [
 	"Brigandine", "Half plate", "Full plate",
 ]
 const SHIELD_NAMES: Array[String] = ["No shield", "Round shield"]
-const MOUNT_NAMES: Array[String] = ["On foot", "Horse"]
 
 ## Per Weapon: tier, hands needed, damage by type [cutting, piercing, blunt]
 ## (0 = can't deal that type), reach (centre to centre), seconds between hits,
@@ -84,11 +80,6 @@ const ARMOR_STATS: Array[Dictionary] = [
 const SHIELD_STATS: Array[Dictionary] = [
 	{"tier": 0, "weight": 0.0},
 	{"tier": 2, "weight": 5.0},
-]
-## Per Mount: tier, building it comes from ("" = none).
-const MOUNT_STATS: Array[Dictionary] = [
-	{"tier": 0, "building": ""},
-	{"tier": 1, "building": "Stable"},
 ]
 ## Share of frontal hits a shield blocks.
 const BLOCK_CHANCE := 0.3
@@ -175,18 +166,9 @@ static func tier_of_shield(shield: Shield) -> int:
 	return SHIELD_STATS[shield]["tier"]
 
 
-static func tier_of_mount(mount: Mount) -> int:
-	return MOUNT_STATS[mount]["tier"]
-
-
-## The building a mount comes from ("" for none).
-static func mount_building(mount: Mount) -> String:
-	return MOUNT_STATS[mount]["building"]
-
-
 ## The highest tier among the items of a loadout (0 = nothing needed).
-static func required_tier(weapon: Weapon, armor: Armor, shield: Shield, mount: Mount) -> int:
-	return maxi(maxi(tier_of_weapon(weapon), tier(armor)), maxi(tier_of_shield(shield), tier_of_mount(mount)))
+static func required_tier(weapon: Weapon, armor: Armor, shield: Shield) -> int:
+	return maxi(maxi(tier_of_weapon(weapon), tier(armor)), tier_of_shield(shield))
 
 
 static func maneuverability(armor: Armor) -> float:

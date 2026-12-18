@@ -116,9 +116,9 @@ Each player starts with 8 workers and 5 troops (provisional, to try the weapons)
 
 ### Unit designs
 
-A **unit design** (`UnitPreset`) says what a troop carries in each slot: **main hand** (weapon), **off hand** (shield, or nothing with a two-handed weapon), **armour** and **mount** (on foot or horse; a horse needs a one-handed weapon). Each has a name (up to 32 letters) and short notes (up to 200).
+A **unit design** (`UnitPreset`) says what a troop carries in each slot: **main hand** (weapon), **off hand** (shield; a two-handed weapon takes both hands) and **armour**. Each has a name (up to 32 letters) and short notes (up to 200). No mount slot: horses come from a stable, and any troop with a one-handed weapon can mount one in the match (right click on the horse).
 
-- Made in the **Unit designer** (main menu), before a match. It shows what a design needs (the highest tier among its items, plus a Stable for a horse) and how it fights: damage, reach, attack speed, protection, weight, speed, and damage per hit against every armour.
+- Made in the **Unit designer** (main menu), before a match. Name and notes on top, then the troop drawn exactly as a match draws it (`Unit.draw_troop`, it changes as you equip it), then the slots as icons. Clicking a slot opens a bar with every item for it, with its tier. On the right: what the design needs (the highest tier among its items), its stats (damage, reach, attack speed, protection, weight, speed, whether it can ride) and its damage per hit against every armour.
 - Saved on the player's own computer (`user://unit_presets.json`), items by name, so new items don't break old designs.
 - Built-in designs (can be copied, not changed or deleted): Sword and shield, Spearman, Archer.
 - Still to do (production): sending a player's designs to the server and equipping recruits from them, paying for the items.

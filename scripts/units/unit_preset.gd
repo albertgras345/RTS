@@ -1,7 +1,9 @@
 class_name UnitPreset
 extends RefCounted
 ## A unit design: what a troop carries in each slot (main hand, off hand,
-## armour, mount), with a name and short notes. Players make them in the
+## armour), with a name and short notes. No mount: horses come from a
+## stable and any troop that can ride (one-handed weapon) mounts one in the
+## match. Players make them in the
 ## unit designer before a match; later, production equips recruits from them.
 ##
 ## Saved on the player's own computer (SAVE_PATH, JSON). Items are stored by
@@ -19,20 +21,18 @@ var notes := ""
 var weapon := Equipment.Weapon.NONE
 var armor := Equipment.Armor.NONE
 var shield := Equipment.Shield.NONE
-var mount := Equipment.Mount.NONE
 ## True for designs that ship with the game.
 var built_in := false
 
 
 static func make(name_: String, weapon_: Equipment.Weapon, armor_: Equipment.Armor,
-		shield_: Equipment.Shield, mount_: Equipment.Mount, notes_ := "") -> UnitPreset:
+		shield_: Equipment.Shield, notes_ := "") -> UnitPreset:
 	var preset := UnitPreset.new()
 	preset.preset_name = name_
 	preset.notes = notes_
 	preset.weapon = weapon_
 	preset.armor = armor_
 	preset.shield = shield_
-	preset.mount = mount_
 	return preset
 
 
@@ -40,11 +40,11 @@ static func make(name_: String, weapon_: Equipment.Weapon, armor_: Equipment.Arm
 static func built_ins() -> Array[UnitPreset]:
 	var list: Array[UnitPreset] = [
 		make("Sword and shield", Equipment.Weapon.SWORD, Equipment.Armor.GAMBESON, Equipment.Shield.ROUND,
-				Equipment.Mount.NONE, "Steady front line. The shield stops arrows from the front."),
+				"Steady front line. The shield stops arrows from the front."),
 		make("Spearman", Equipment.Weapon.SPEAR, Equipment.Armor.GAMBESON, Equipment.Shield.NONE,
-				Equipment.Mount.NONE, "Long reach: hits first."),
+				"Long reach: hits first."),
 		make("Archer", Equipment.Weapon.BOW, Equipment.Armor.HARDENED_LEATHER, Equipment.Shield.NONE,
-				Equipment.Mount.NONE, "Shoots from range. Weak against heavy armour."),
+				"Shoots from range. Weak against heavy armour."),
 	]
 	for preset in list:
 		preset.built_in = true
@@ -52,13 +52,14 @@ static func built_ins() -> Array[UnitPreset]:
 
 
 func copy() -> UnitPreset:
-	var other := make(preset_name, weapon, armor, shield, mount, notes)
+	var other := make(preset_name, weapon, armor, shield, notes)
 	other.built_in = built_in
 	return other
 
 
-func is_mounted() -> bool:
-	return mount != Equipment.Mount.NONE
+## Whether a troop with this design can mount a horse in the match.
+func can_ride() -> bool:
+	return Equipment.hands(weapon) == 1
 
 
 ## Why this design can't be saved; empty if it can.
@@ -72,8 +73,6 @@ func problems() -> PackedStringArray:
 		out.append("The notes are too long (at most %d letters)." % MAX_NOTES_LENGTH)
 	if Equipment.hands(weapon) == 2 and shield != Equipment.Shield.NONE:
 		out.append("%s needs both hands: no shield." % Equipment.WEAPON_NAMES[weapon])
-	if Equipment.hands(weapon) == 2 and is_mounted():
-		out.append("%s needs both hands: it can't be used on horseback." % Equipment.WEAPON_NAMES[weapon])
 	return out
 
 
@@ -84,26 +83,21 @@ func is_valid() -> bool:
 # --- What it takes and what it does ---
 
 func required_tier() -> int:
-	return Equipment.required_tier(weapon, armor, shield, mount)
-
-
-## Buildings needed besides the tier, e.g. ["Stable"] for a horse.
-func required_buildings() -> PackedStringArray:
-	var out: PackedStringArray = []
-	var building := Equipment.mount_building(mount)
-	if not building.is_empty():
-		out.append(building)
-	return out
+	return Equipment.required_tier(weapon, armor, shield)
 
 
 func weight() -> float:
 	return Equipment.weight(weapon, armor, shield)
 
 
-## Walking speed in px/s, as a Unit with this loadout would move.
+## Walking speed in px/s on foot, as a Unit with this loadout would move.
 func speed() -> float:
-	var on_foot := Unit.SPEED - weight()
-	return on_foot * Unit.MOUNTED_SPEED_FACTOR if is_mounted() else on_foot
+	return Unit.SPEED - weight()
+
+
+## Speed on horseback, if it can ride.
+func riding_speed() -> float:
+	return speed() * Unit.MOUNTED_SPEED_FACTOR
 
 
 ## Seconds between attacks (or shots), slowed by the armour.
@@ -125,7 +119,6 @@ func to_dict() -> Dictionary:
 		"weapon": Equipment.Weapon.find_key(weapon),
 		"armor": Equipment.Armor.find_key(armor),
 		"shield": Equipment.Shield.find_key(shield),
-		"mount": Equipment.Mount.find_key(mount),
 	}
 
 
@@ -138,13 +131,12 @@ static func from_dict(data: Variant) -> UnitPreset:
 	var weapon_ := _enum_value(Equipment.Weapon, d.get("weapon"))
 	var armor_ := _enum_value(Equipment.Armor, d.get("armor"))
 	var shield_ := _enum_value(Equipment.Shield, d.get("shield"))
-	var mount_ := _enum_value(Equipment.Mount, d.get("mount", "NONE"))
-	if weapon_ < 0 or armor_ < 0 or shield_ < 0 or mount_ < 0:
+	if weapon_ < 0 or armor_ < 0 or shield_ < 0:
 		return null
 	if typeof(d.get("name")) != TYPE_STRING or typeof(d.get("notes", "")) != TYPE_STRING:
 		return null
 	var preset := make(d["name"], weapon_ as Equipment.Weapon, armor_ as Equipment.Armor,
-			shield_ as Equipment.Shield, mount_ as Equipment.Mount, d.get("notes", ""))
+			shield_ as Equipment.Shield, d.get("notes", ""))
 	return preset if preset.is_valid() else null
 
 

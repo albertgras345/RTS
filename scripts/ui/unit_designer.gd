@@ -2,20 +2,31 @@ class_name UnitDesigner
 extends CanvasLayer
 ## Unit designer, from the main menu: make, change, copy and delete unit
 ## designs (UnitPreset), each with a name and short notes, and see what a
-## design needs (tier, buildings) and how it fights before using it.
+## design needs and how it fights before using it.
 ##
-## Left: the designs (built-in first, then the player's own). Middle: the
-## design being edited, slot by slot. Right: its stats, and its damage per
-## hit against every armour. Nothing is saved until Save.
+## Left: the designs (built-in first, then the player's own). Middle: name
+## and notes, the troop as a match draws it (it changes as you equip it),
+## and its slots: main hand and off hand side by side (a two-handed weapon
+## takes both), and armour. Clicking a slot opens a bar below with every
+## item for it. Right: stats, and damage per hit against every armour.
+## Nothing is saved until Save. No mount slot: horses come from a stable and
+## any troop that can ride mounts one in the match.
 ##
 ## Local only: designs live in a file on this computer (UnitPreset.SAVE_PATH).
 
 signal closed
 
+const SLOT_SIZE := Vector2(100, 76)
+const ITEM_SIZE := Vector2(92, 80)
 const ICON_SIZE := 20
 const FIELD_COLOUR := Color("1e1812")
 const PROBLEM_COLOUR := Color("ff9b7a")
 const GOOD_COLOUR := Color("b8e08a")
+## Slot keys.
+const MAIN := "main"
+const OFF := "off"
+const ARMOR := "armor"
+const SLOT_TITLES := {MAIN: "Main hand", OFF: "Off hand", ARMOR: "Armour"}
 
 ## Where designs are saved. Tests point it elsewhere before adding the node.
 var save_path := UnitPreset.SAVE_PATH
@@ -30,17 +41,20 @@ var _editing_saved := -1
 var _dirty := false
 ## Run after the player agrees to drop unsaved changes.
 var _after_discard := Callable()
+## The slot whose item bar is open ("" when closed).
+var open_slot := ""
 
 var design_list: ItemList
 var name_edit: LineEdit
 var notes_edit: TextEdit
 var notes_count: Label
-var weapon_option: OptionButton
-var shield_option: OptionButton
-var armor_option: OptionButton
-var mount_option: OptionButton
+var preview: TroopPreview
+var slot_buttons: Dictionary[String, Button] = {}
+var _slot_captions: Dictionary[String, Label] = {}
+var item_bar: PanelContainer
+var item_bar_title: Label
+var item_buttons: HBoxContainer
 var problems_label: Label
-var needs_label: Label
 var stats_box: VBoxContainer
 var damage_grid: GridContainer
 var status_label: Label
@@ -49,6 +63,18 @@ var copy_button: Button
 var delete_button: Button
 var delete_dialog: ConfirmationDialog
 var discard_dialog: ConfirmationDialog
+
+
+## The troop, drawn as big as fits by the same code a match uses.
+class TroopPreview extends Control:
+	var weapon := Equipment.Weapon.NONE
+	var armor := Equipment.Armor.NONE
+	var shield := Equipment.Shield.NONE
+
+	func _draw() -> void:
+		draw_style_box(UiStyle.block_style(Color("1a1510")), Rect2(Vector2.ZERO, size))
+		var zoom := minf(size.x, size.y) / (Unit.RADIUS * 4.5)
+		Unit.draw_troop(self, size / 2.0, zoom, weapon, armor, shield, Unit.TEAM_COLOURS[0])
 
 
 func _ready() -> void:
@@ -91,8 +117,6 @@ func _build() -> void:
 	margin.add_child(page)
 
 	page.add_child(UiStyle.label("Unit designer", 28))
-	page.add_child(UiStyle.label(
-			"Decide what your troops carry. Designs are saved on this computer and used to equip recruits.", 13, 0.7))
 
 	var body := HBoxContainer.new()
 	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -135,7 +159,7 @@ func _build() -> void:
 
 
 func _build_list_panel() -> Control:
-	var panel := _panel(Vector2(280, 0))
+	var panel := _panel(Vector2(260, 0))
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 8)
 	panel.add_child(box)
@@ -158,81 +182,88 @@ func _build_list_panel() -> Control:
 
 
 func _build_editor_panel() -> Control:
-	var panel := _panel(Vector2(400, 0))
+	var panel := _panel(Vector2(420, 0))
 	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 8)
 	panel.add_child(box)
 
-	box.add_child(UiStyle.label("Name", 14, 0.8))
+	# Name and notes, above the troop.
 	name_edit = LineEdit.new()
 	name_edit.max_length = UnitPreset.MAX_NAME_LENGTH
-	name_edit.placeholder_text = "e.g. Heavy maceman"
+	name_edit.placeholder_text = "Name, e.g. Heavy maceman"
+	name_edit.add_theme_font_size_override("font_size", 18)
 	name_edit.text_changed.connect(func(text: String) -> void:
 		_editing.preset_name = text
 		_changed())
 	box.add_child(name_edit)
-
-	var notes_head := HBoxContainer.new()
-	box.add_child(notes_head)
-	var notes_title := UiStyle.label("Notes", 14, 0.8)
-	notes_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	notes_head.add_child(notes_title)
-	notes_count = UiStyle.label("", 12, 0.6)
-	notes_head.add_child(notes_count)
 	notes_edit = TextEdit.new()
-	notes_edit.custom_minimum_size = Vector2(0, 70)
+	notes_edit.custom_minimum_size = Vector2(0, 52)
 	notes_edit.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY
-	notes_edit.placeholder_text = "What it's for, how to use it..."
+	notes_edit.placeholder_text = "Notes: what it's for, how to use it..."
 	notes_edit.text_changed.connect(_on_notes_changed)
 	box.add_child(notes_edit)
+	notes_count = UiStyle.label("", 11, 0.6)
+	notes_count.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	box.add_child(notes_count)
 
-	box.add_child(UiStyle.label("Equipment", 18))
-	var slots := GridContainer.new()
-	slots.columns = 2
-	slots.add_theme_constant_override("h_separation", 12)
-	slots.add_theme_constant_override("v_separation", 8)
-	box.add_child(slots)
-	weapon_option = _slot(slots, "Main hand")
-	for weapon: Equipment.Weapon in Equipment.Weapon.values():
-		var text := "None (fists)" if weapon == Equipment.Weapon.NONE else "%s  ·  %s, %s" % [
-				Equipment.WEAPON_NAMES[weapon], _tier_text(Equipment.tier_of_weapon(weapon)),
-				"one hand" if Equipment.hands(weapon) == 1 else "both hands"]
-		_add_option(weapon_option, text, Sprites.weapon_icon(weapon))
-	shield_option = _slot(slots, "Off hand")
-	for shield: Equipment.Shield in Equipment.Shield.values():
-		var text := "Nothing" if shield == Equipment.Shield.NONE else "%s  ·  %s" % [
-				Equipment.SHIELD_NAMES[shield], _tier_text(Equipment.tier_of_shield(shield))]
-		_add_option(shield_option, text, "" if shield == Equipment.Shield.NONE else "icons/shield")
-	armor_option = _slot(slots, "Armour")
-	for armor: Equipment.Armor in Equipment.Armor.values():
-		var text := "None" if armor == Equipment.Armor.NONE else "%s  ·  %s" % [
-				Equipment.ARMOR_NAMES[armor], _tier_text(Equipment.tier(armor))]
-		_add_option(armor_option, text, "" if armor == Equipment.Armor.NONE else "icons/armour")
-	mount_option = _slot(slots, "Mount")
-	for mount: Equipment.Mount in Equipment.Mount.values():
-		var text := "None (on foot)" if mount == Equipment.Mount.NONE else "%s  ·  %s, from a %s" % [
-				Equipment.MOUNT_NAMES[mount], _tier_text(Equipment.tier_of_mount(mount)),
-				Equipment.mount_building(mount)]
-		_add_option(mount_option, text, "" if mount == Equipment.Mount.NONE else "icons/horse")
-	weapon_option.item_selected.connect(_on_weapon_selected)
-	shield_option.item_selected.connect(func(index: int) -> void:
-		_editing.shield = index as Equipment.Shield
-		_changed())
-	armor_option.item_selected.connect(func(index: int) -> void:
-		_editing.armor = index as Equipment.Armor
-		_changed())
-	mount_option.item_selected.connect(func(index: int) -> void:
-		_editing.mount = index as Equipment.Mount
-		_changed())
+	# The troop, as a match shows it.
+	preview = TroopPreview.new()
+	preview.custom_minimum_size = Vector2(0, 150)
+	preview.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	box.add_child(preview)
 
-	needs_label = UiStyle.label("", 16)
-	box.add_child(needs_label)
+	# Slots: the two hands side by side, then armour.
+	var centre := CenterContainer.new()
+	box.add_child(centre)
+	var slots := HBoxContainer.new()
+	slots.add_theme_constant_override("separation", 24)
+	centre.add_child(slots)
+	var hands := HBoxContainer.new()
+	hands.add_theme_constant_override("separation", 2)
+	slots.add_child(hands)
+	hands.add_child(_slot(MAIN))
+	hands.add_child(_slot(OFF))
+	slots.add_child(_slot(ARMOR))
+
+	# The bar of items for the open slot.
+	item_bar = _panel(Vector2.ZERO)
+	item_bar.hide()
+	box.add_child(item_bar)
+	var bar_box := VBoxContainer.new()
+	item_bar.add_child(bar_box)
+	item_bar_title = UiStyle.label("", 13, 0.8)
+	bar_box.add_child(item_bar_title)
+	var scroll := ScrollContainer.new()
+	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.custom_minimum_size = Vector2(0, ITEM_SIZE.y + 14)
+	bar_box.add_child(scroll)
+	item_buttons = HBoxContainer.new()
+	item_buttons.add_theme_constant_override("separation", 6)
+	scroll.add_child(item_buttons)
+
 	problems_label = UiStyle.label("", 13)
 	problems_label.add_theme_color_override("font_color", PROBLEM_COLOUR)
 	problems_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	box.add_child(problems_label)
 	return panel
+
+
+## One equipment slot: a button with the item's icon and name, and its
+## title under it.
+func _slot(key: String) -> Control:
+	var column := VBoxContainer.new()
+	column.add_theme_constant_override("separation", 2)
+	var button := _item_button(SLOT_SIZE)
+	button.toggle_mode = true
+	button.pressed.connect(_toggle_slot.bind(key))
+	column.add_child(button)
+	var caption := UiStyle.label(SLOT_TITLES[key], 12, 0.7)
+	caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	column.add_child(caption)
+	slot_buttons[key] = button
+	_slot_captions[key] = caption
+	return column
 
 
 func _build_stats_panel() -> Control:
@@ -256,22 +287,16 @@ func _build_stats_panel() -> Control:
 	return panel
 
 
-func _slot(grid: GridContainer, title: String) -> OptionButton:
-	grid.add_child(UiStyle.label(title, 14, 0.8))
-	var option := OptionButton.new()
-	option.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	option.add_theme_constant_override("icon_max_width", ICON_SIZE)
-	option.get_popup().add_theme_constant_override("icon_max_width", ICON_SIZE)
-	grid.add_child(option)
-	return option
-
-
-func _add_option(option: OptionButton, text: String, icon_path: String) -> void:
-	var tex := Sprites.texture(icon_path) if not icon_path.is_empty() else null
-	if tex:
-		option.add_icon_item(tex, text)
-	else:
-		option.add_item(text)
+func _item_button(min_size: Vector2) -> Button:
+	var button := Button.new()
+	button.custom_minimum_size = min_size
+	button.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	button.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
+	button.expand_icon = true
+	button.add_theme_constant_override("icon_max_width", 36)
+	button.add_theme_font_size_override("font_size", 12)
+	button.clip_text = true
+	return button
 
 
 func _panel(min_size: Vector2) -> PanelContainer:
@@ -294,16 +319,17 @@ func _theme() -> Theme:
 	var theme := Theme.new()
 	theme.set_stylebox("normal", "Button", UiStyle.block_style())
 	theme.set_stylebox("hover", "Button", UiStyle.block_style(UiStyle.BUTTON_HOVER))
-	theme.set_stylebox("pressed", "Button", UiStyle.block_style(UiStyle.BUTTON_PRESSED))
+	var pressed := UiStyle.block_style(UiStyle.BUTTON_PRESSED)
+	pressed.border_color = UiStyle.TEXT_COLOUR
+	pressed.set_border_width_all(2)
+	theme.set_stylebox("pressed", "Button", pressed)
+	theme.set_stylebox("hover_pressed", "Button", pressed)
 	theme.set_stylebox("disabled", "Button", UiStyle.block_style(Color(UiStyle.BUTTON_COLOUR, 0.4)))
-	for type in ["Button", "OptionButton"]:
-		theme.set_color("font_color", type, UiStyle.TEXT_COLOUR)
-		theme.set_color("font_hover_color", type, UiStyle.TEXT_COLOUR)
-		theme.set_color("font_pressed_color", type, UiStyle.TEXT_COLOUR)
-		theme.set_color("font_disabled_color", type, Color(UiStyle.TEXT_COLOUR, 0.4))
-	theme.set_stylebox("normal", "OptionButton", UiStyle.block_style())
-	theme.set_stylebox("hover", "OptionButton", UiStyle.block_style(UiStyle.BUTTON_HOVER))
-	theme.set_stylebox("pressed", "OptionButton", UiStyle.block_style(UiStyle.BUTTON_PRESSED))
+	theme.set_color("font_color", "Button", UiStyle.TEXT_COLOUR)
+	theme.set_color("font_hover_color", "Button", UiStyle.TEXT_COLOUR)
+	theme.set_color("font_pressed_color", "Button", UiStyle.TEXT_COLOUR)
+	theme.set_color("font_hover_pressed_color", "Button", UiStyle.TEXT_COLOUR)
+	theme.set_color("font_disabled_color", "Button", Color(UiStyle.TEXT_COLOUR, 0.4))
 	theme.set_stylebox("normal", "LineEdit", UiStyle.block_style(FIELD_COLOUR))
 	theme.set_stylebox("focus", "LineEdit", UiStyle.block_style(FIELD_COLOUR))
 	theme.set_stylebox("normal", "TextEdit", UiStyle.block_style(FIELD_COLOUR))
@@ -327,8 +353,7 @@ func _fill_list() -> void:
 
 
 func _add_list_item(preset: UnitPreset, text: String) -> void:
-	var icon_path := Sprites.weapon_icon(preset.weapon)
-	var index := design_list.add_item(text, Sprites.texture(icon_path) if not icon_path.is_empty() else null)
+	var index := design_list.add_item(text, _icon(MAIN, preset.weapon))
 	design_list.set_item_tooltip(index, preset.notes)
 
 
@@ -359,6 +384,138 @@ func _select_row_of_editing() -> void:
 		design_list.deselect_all()
 
 
+# --- Items ---
+
+## Every item a slot can hold, by its enum value.
+static func _items_of(slot: String) -> Array:
+	match slot:
+		MAIN:
+			return Equipment.Weapon.values()
+		OFF:
+			return Equipment.Shield.values()
+	return Equipment.Armor.values()
+
+
+static func _item_name(slot: String, item: int) -> String:
+	match slot:
+		MAIN:
+			return "Fists" if item == Equipment.Weapon.NONE else Equipment.WEAPON_NAMES[item]
+		OFF:
+			return "Nothing" if item == Equipment.Shield.NONE else Equipment.SHIELD_NAMES[item]
+	return "No armour" if item == Equipment.Armor.NONE else Equipment.ARMOR_NAMES[item]
+
+
+static func _item_tier(slot: String, item: int) -> int:
+	match slot:
+		MAIN:
+			return Equipment.tier_of_weapon(item as Equipment.Weapon)
+		OFF:
+			return Equipment.tier_of_shield(item as Equipment.Shield)
+	return Equipment.tier(item as Equipment.Armor)
+
+
+## The item's icon, or null when there's none (empty slot).
+static func _icon(slot: String, item: int) -> Texture2D:
+	var path := ""
+	match slot:
+		MAIN:
+			path = Sprites.weapon_icon(item)
+		OFF:
+			path = "" if item == Equipment.Shield.NONE else "icons/shield"
+		ARMOR:
+			path = "" if item == Equipment.Armor.NONE else "icons/armour"
+	return Sprites.texture(path) if not path.is_empty() else null
+
+
+func _item_of(slot: String) -> int:
+	match slot:
+		MAIN:
+			return _editing.weapon
+		OFF:
+			return _editing.shield
+	return _editing.armor
+
+
+static func _tooltip(slot: String, item: int) -> String:
+	var text := _item_name(slot, item)
+	var tier := _item_tier(slot, item)
+	if tier > 0:
+		text += " (tier %d)" % tier
+	if slot == MAIN and item != Equipment.Weapon.NONE:
+		text += ", %s" % ("one hand" if Equipment.hands(item as Equipment.Weapon) == 1 else "both hands")
+	return text
+
+
+## Clicking a slot opens its item bar; clicking it again closes it.
+func _toggle_slot(slot: String) -> void:
+	open_slot = "" if open_slot == slot else slot
+	_fill_item_bar()
+	_refresh_slots()
+
+
+func _fill_item_bar() -> void:
+	for child in item_buttons.get_children():
+		child.free()
+	item_bar.visible = not open_slot.is_empty()
+	if open_slot.is_empty():
+		return
+	item_bar_title.text = "%s: pick an item" % SLOT_TITLES[open_slot]
+	for item: int in _items_of(open_slot):
+		var button := _item_button(ITEM_SIZE)
+		var tier := _item_tier(open_slot, item)
+		button.text = _item_name(open_slot, item) + ("\nTier %d" % tier if tier > 0 else "")
+		button.icon = _icon(open_slot, item)
+		button.tooltip_text = _tooltip(open_slot, item)
+		button.toggle_mode = true
+		button.set_meta("item", item)
+		button.pressed.connect(_pick.bind(open_slot, item))
+		item_buttons.add_child(button)
+	_refresh_item_bar()
+
+
+func _refresh_item_bar() -> void:
+	var two_handed := Equipment.hands(_editing.weapon) == 2
+	for button: Button in item_buttons.get_children():
+		var item: int = button.get_meta("item")
+		button.set_pressed_no_signal(item == _item_of(open_slot))
+		button.disabled = open_slot == OFF and two_handed and item != Equipment.Shield.NONE
+		if button.disabled:
+			button.tooltip_text = "%s needs both hands." % Equipment.WEAPON_NAMES[_editing.weapon]
+
+
+## The player picks `item` for `slot` in the item bar.
+func _pick(slot: String, item: int) -> void:
+	match slot:
+		MAIN:
+			_editing.weapon = item as Equipment.Weapon
+			if Equipment.hands(_editing.weapon) == 2 and _editing.shield != Equipment.Shield.NONE:
+				_editing.shield = Equipment.Shield.NONE
+				status_label.text = "%s needs both hands: shield removed." % Equipment.WEAPON_NAMES[_editing.weapon]
+		OFF:
+			_editing.shield = item as Equipment.Shield
+		ARMOR:
+			_editing.armor = item as Equipment.Armor
+	_changed()
+
+
+func _refresh_slots() -> void:
+	var two_handed := Equipment.hands(_editing.weapon) == 2
+	for slot: String in slot_buttons:
+		var button := slot_buttons[slot]
+		var item := _item_of(slot)
+		button.icon = _icon(slot, item)
+		button.text = _item_name(slot, item)
+		button.tooltip_text = "%s: %s. Click to change." % [SLOT_TITLES[slot], _tooltip(slot, item)]
+		button.set_pressed_no_signal(slot == open_slot)
+	# A two-handed weapon takes both hands: one wide slot.
+	slot_buttons[OFF].get_parent().visible = not two_handed
+	slot_buttons[MAIN].custom_minimum_size = Vector2(SLOT_SIZE.x * 2.0 + 2.0, SLOT_SIZE.y) if two_handed else SLOT_SIZE
+	_slot_captions[MAIN].text = "Both hands" if two_handed else SLOT_TITLES[MAIN]
+	if two_handed and open_slot == OFF:
+		open_slot = ""
+		_fill_item_bar()
+
+
 # --- Editing ---
 
 func _open(preset: UnitPreset, saved_index: int) -> void:
@@ -369,14 +526,11 @@ func _open(preset: UnitPreset, saved_index: int) -> void:
 	name_edit.text = _editing.preset_name
 	notes_edit.text = _editing.notes
 	_refresh()
-	# Opening a built-in shows it as it is; saving needs a new name.
 	delete_button.disabled = saved_index < 0
-	copy_button.disabled = false
 
 
 func _new_design() -> void:
-	_open(UnitPreset.make("", Equipment.Weapon.NONE, Equipment.Armor.NONE, Equipment.Shield.NONE,
-			Equipment.Mount.NONE), -1)
+	_open(UnitPreset.make("", Equipment.Weapon.NONE, Equipment.Armor.NONE, Equipment.Shield.NONE), -1)
 	design_list.deselect_all()
 	status_label.text = "New design: pick its equipment and give it a name."
 	name_edit.grab_focus()
@@ -402,22 +556,6 @@ func _on_notes_changed() -> void:
 	_changed()
 
 
-func _on_weapon_selected(index: int) -> void:
-	_editing.weapon = index as Equipment.Weapon
-	if Equipment.hands(_editing.weapon) == 2:
-		var removed: PackedStringArray = []
-		if _editing.shield != Equipment.Shield.NONE:
-			removed.append("the shield")
-			_editing.shield = Equipment.Shield.NONE
-		if _editing.is_mounted():
-			removed.append("the horse")
-			_editing.mount = Equipment.Mount.NONE
-		if not removed.is_empty():
-			status_label.text = "%s needs both hands: %s removed." % [
-					Equipment.WEAPON_NAMES[_editing.weapon], " and ".join(removed)]
-	_changed()
-
-
 func _changed() -> void:
 	_dirty = true
 	_refresh()
@@ -438,23 +576,14 @@ func save_problems() -> PackedStringArray:
 
 
 func _refresh() -> void:
-	weapon_option.select(_editing.weapon)
-	shield_option.select(_editing.shield)
-	armor_option.select(_editing.armor)
-	mount_option.select(_editing.mount)
-	var two_handed := Equipment.hands(_editing.weapon) == 2
-	for i in range(1, shield_option.item_count):
-		shield_option.set_item_disabled(i, two_handed)
-	for i in range(1, mount_option.item_count):
-		mount_option.set_item_disabled(i, two_handed)
+	preview.weapon = _editing.weapon
+	preview.armor = _editing.armor
+	preview.shield = _editing.shield
+	preview.queue_redraw()
+	_refresh_slots()
+	if not open_slot.is_empty():
+		_refresh_item_bar()
 	notes_count.text = "%d / %d" % [notes_edit.text.length(), UnitPreset.MAX_NOTES_LENGTH]
-
-	var tier := _editing.required_tier()
-	var needs: PackedStringArray = ["Tier %d" % tier if tier > 0 else "Nothing: a bare recruit"]
-	for building in _editing.required_buildings():
-		needs.append("a " + building)
-	needs_label.text = "Needs: " + ", ".join(needs)
-
 	var problems := save_problems()
 	problems_label.text = "\n".join(problems)
 	save_button.disabled = not problems.is_empty() or not _dirty
@@ -467,6 +596,8 @@ func _fill_stats() -> void:
 	for child in stats_box.get_children():
 		child.free()
 	var p := _editing
+	var tier := p.required_tier()
+	stats_box.add_child(UiStyle.label("Needs: " + ("Tier %d" % tier if tier > 0 else "nothing (a bare recruit)"), 15))
 	var lines: PackedStringArray = []
 	var by_type := Equipment.damage_by_type(p.weapon)
 	var hits: PackedStringArray = []
@@ -489,7 +620,11 @@ func _fill_stats() -> void:
 	if p.shield != Equipment.Shield.NONE:
 		lines.append("Shield: blocks %d%% of hits from the front" % roundi(Equipment.BLOCK_CHANCE * 100.0))
 	lines.append("Weight carried: %s" % _num(p.weight()))
-	lines.append("Speed: %d%s" % [roundi(p.speed()), " (on horseback)" if p.is_mounted() else ""])
+	lines.append("Speed: %d" % roundi(p.speed()))
+	if p.can_ride():
+		lines.append("Can ride a horse: speed %d" % roundi(p.riding_speed()))
+	else:
+		lines.append("Can't ride: two-handed weapon")
 	for line in lines:
 		var label := UiStyle.label(line, 13)
 		label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -573,10 +708,6 @@ func _back() -> void:
 
 
 # --- Text ---
-
-static func _tier_text(tier: int) -> String:
-	return "Tier %d" % tier if tier > 0 else "no tier"
-
 
 static func _num(value: float) -> String:
 	return "%d" % roundi(value) if is_equal_approx(value, roundf(value)) else "%.1f" % value

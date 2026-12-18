@@ -477,8 +477,7 @@ func _draw() -> void:
 	var r := radius()
 	# A team-coloured spot on the ground, then the sprite (horses turn to
 	# `facing`; people stay upright).
-	draw_circle(Vector2.ZERO, r, Color(colour, 0.35))
-	draw_arc(Vector2.ZERO, r, 0.0, TAU, 24, Color(colour, 0.8), 1.5)
+	draw_spot(self, Vector2.ZERO, 1.0, r, colour)
 	var path := Sprites.unit_sprite(self)
 	var angle := facing + Sprites.FACING_OFFSET if Sprites.turns_with_facing(path) else 0.0
 	Sprites.draw_centred(self, path, Vector2.ZERO, angle, colour)
@@ -495,13 +494,34 @@ func _draw() -> void:
 ## sprite already shows the weapon class; a shield is a small icon on the
 ## left arm, and armour a ring in its colour (thicker each tier).
 func _draw_extra() -> void:
-	var r := radius()
+	draw_gear(self, Vector2.ZERO, 1.0, radius(), armor, shield, facing, TEAM_COLOURS[team % TEAM_COLOURS.size()])
+
+
+## Draws a troop on foot with this loadout exactly as a match shows it,
+## centred on `at` and `zoom` times bigger. The unit designer's preview uses
+## it, so what you design is what you get.
+static func draw_troop(canvas: CanvasItem, at: Vector2, zoom: float, weapon: Equipment.Weapon,
+		armor: Equipment.Armor, shield: Equipment.Shield, team_colour: Color, facing_ := 0.0) -> void:
+	draw_spot(canvas, at, zoom, RADIUS, team_colour)
+	Sprites.draw_centred(canvas, Sprites.troop_sprite(weapon), at, 0.0, team_colour, zoom)
+	draw_gear(canvas, at, zoom, RADIUS, armor, shield, facing_, team_colour)
+
+
+## The team-coloured spot on the ground under a unit of radius `r`.
+static func draw_spot(canvas: CanvasItem, at: Vector2, zoom: float, r: float, team_colour: Color) -> void:
+	canvas.draw_circle(at, r * zoom, Color(team_colour, 0.35))
+	canvas.draw_arc(at, r * zoom, 0.0, TAU, 24, Color(team_colour, 0.8), 1.5 * zoom)
+
+
+## Armour ring and shield icon (see _draw_extra).
+static func draw_gear(canvas: CanvasItem, at: Vector2, zoom: float, r: float, armor: Equipment.Armor,
+		shield: Equipment.Shield, facing_: float, team_colour: Color) -> void:
 	if armor != Equipment.Armor.NONE:
 		var width := 0.5 + Equipment.tier(armor) * 0.75
-		draw_arc(Vector2.ZERO, r + 1.5, 0.0, TAU, 24, Equipment.armor_colour(armor), width)
+		canvas.draw_arc(at, (r + 1.5) * zoom, 0.0, TAU, 24, Equipment.armor_colour(armor), width * zoom)
 	if shield != Equipment.Shield.NONE:
-		var at := Vector2(r * 0.55, -r * 0.65).rotated(facing)
-		Sprites.draw_centred(self, "icons/shield", at, 0.0, TEAM_COLOURS[team % TEAM_COLOURS.size()], 0.3)
+		var offset := Vector2(r * 0.55, -r * 0.65).rotated(facing_) * zoom
+		Sprites.draw_centred(canvas, "icons/shield", at + offset, 0.0, team_colour, 0.3 * zoom)
 
 
 ## Draws the attack towards `to` (local coordinates). `progress` goes from 0
