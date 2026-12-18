@@ -97,7 +97,12 @@ static func unit_sprite(unit: Unit) -> String:
 		return "units/horse"
 	if unit.mounted:
 		return "units/rider"
-	return "units/" + _troop_kind(unit.weapon)
+	return troop_sprite(unit.weapon)
+
+
+## The world sprite of a troop on foot carrying `weapon`.
+static func troop_sprite(weapon: int) -> String:
+	return "units/" + _troop_kind(weapon)
 
 
 ## The portrait of a unit (horses and carts use the closest one).

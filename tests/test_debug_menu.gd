@@ -53,7 +53,7 @@ func _process(delta: float) -> bool:
 			_start_workers = _workers()
 			_debug.request_settings({"timer_scale": 0.25})
 			_check(is_equal_approx(DebugSettings.timer_scale, 0.25), "timer scale set")
-			_house = _place(HOUSE_ID, Vector2i(30, 20))
+			_house = _place(HOUSE_ID, Vector2i(60, 40))
 			_check(_house != null, "house placed")
 			if _house == null:
 				return _finish()
@@ -85,13 +85,13 @@ func _static_checks() -> void:
 
 	# Free (default): no stock needed.
 	_check(DebugSettings.free_buildings, "free buildings on by default")
-	var storage := _place(STORAGE_ID, Vector2i(30, 30)) as Storage
+	var storage := _place(STORAGE_ID, Vector2i(60, 60)) as Storage
 	_check(storage != null, "free storage placed with an empty stock")
 
 	# Paid: nothing without stock.
 	_debug.request_settings({"free_buildings": false})
 	_check(not DebugSettings.free_buildings, "free buildings off")
-	_check(_place(STORAGE_ID, Vector2i(45, 30)) == null, "can't place without stock")
+	_check(_place(STORAGE_ID, Vector2i(90, 60)) == null, "can't place without stock")
 
 	# Give, then pay; the price also leaves the storage.
 	_debug.request_give(1000)
@@ -99,7 +99,7 @@ func _static_checks() -> void:
 	if storage:
 		var s := PackedInt32Array([500, 500, 0, 0])
 		storage.stored = s
-	_check(_place(STORAGE_ID, Vector2i(45, 30)) != null, "can place after give")
+	_check(_place(STORAGE_ID, Vector2i(90, 60)) != null, "can place after give")
 	var stock: PackedInt32Array = _game.stock_of(1)
 	_check(stock[0] == 900 and stock[1] == 950, "storage price paid, stock %s" % stock)
 	if storage:

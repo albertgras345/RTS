@@ -50,9 +50,9 @@ func _process(delta: float) -> bool:
 	_time += delta
 	match _phase:
 		0:
-			_armoury = _build(ARMOURY_ID, Vector2i(30, 30)) as Armoury
-			_forge = _build(FORGE_ID, Vector2i(50, 30)) as Forge
-			_barracks = _game.place_building(1, BARRACKS_ID, Vector2i(40, 20)) as Barracks
+			_armoury = _build(ARMOURY_ID, Vector2i(60, 60)) as Armoury
+			_forge = _build(FORGE_ID, Vector2i(100, 60)) as Forge
+			_barracks = _game.place_building(1, BARRACKS_ID, Vector2i(80, 40)) as Barracks
 			if _armoury == null or _barracks == null or _forge == null:
 				_check(false, "buildings should be placed")
 				return _finish()

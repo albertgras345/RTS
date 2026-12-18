@@ -39,7 +39,7 @@ func _process(delta: float) -> bool:
 		0:
 			_check(BuildingTypes.LIST[CHURCH_ID]["name"] == "Church", "church id moved")
 			_check(BuildingTypes.LIST[FORGE_ID]["name"] == "Forge", "forge id moved")
-			var spots: Array[Vector2i] = [Vector2i(30, 20), Vector2i(40, 20)]
+			var spots: Array[Vector2i] = [Vector2i(60, 40), Vector2i(80, 40)]
 			var ids: Array[int] = [CHURCH_ID, FORGE_ID]
 			for i in ids.size():
 				_game.request_place(ids[i], spots[i], PackedStringArray())

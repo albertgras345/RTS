@@ -1,7 +1,7 @@
 extends CanvasLayer
 ## F1 debug menu, for testing without code changes: free buildings and
 ## upgrades, build/production timer and game speed sliders, give resources,
-## finish buildings, spawn units. Plain default controls, top right.
+## finish buildings, spawn units and animals. Plain default controls, top right.
 ##
 ## The panel is local; every change is a request to the server, which only
 ## accepts it in a debug build (the editor) and then sends the settings to
@@ -110,6 +110,20 @@ func request_spawn(troops: bool, point: Vector2) -> void:
 			game.spawn_for(sender, BuildingTypes.WORKER_SCENE, pos)
 
 
+## Spawns a group of wild animals of `species` (Animal.Species) around
+## `point`: a herd of 4 deer, 2 boars or a pack of 3 wolves.
+@rpc("any_peer", "call_local", "reliable")
+func request_spawn_animals(species: int, point: Vector2) -> void:
+	var sender := _sender()
+	if not _allowed(sender) or species < 0 or species >= Animal.NAMES.size():
+		return
+	var count: int = [4, 2, 3][species]
+	var herd := 1000 + randi() % 100000  # Its own herd, apart from the map's.
+	for i in count:
+		var pos := point + Vector2.from_angle(TAU * i / count) * NavGrid.CELL * 1.5
+		game.spawn_animal(species as Animal.Species, pos, herd)
+
+
 # --- Every peer ---
 
 @rpc("authority", "call_local", "reliable")
@@ -155,6 +169,15 @@ func _build() -> void:
 		func() -> void: request_spawn.rpc_id(1, false, game.camera.get_screen_center_position()))
 	_add_button(box, "Spawn %d troops" % SPAWN_COUNT,
 		func() -> void: request_spawn.rpc_id(1, true, game.camera.get_screen_center_position()))
+	var animals := HBoxContainer.new()
+	box.add_child(animals)
+	for species in Animal.NAMES.size():
+		var button := Button.new()
+		button.text = "Spawn %s" % Animal.NAMES[species].to_lower()
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		button.pressed.connect(func() -> void:
+			request_spawn_animals.rpc_id(1, species, game.camera.get_screen_center_position()))
+		animals.add_child(button)
 	_add_button(box, "Reset settings", func() -> void:
 		request_settings.rpc_id(1, {"free_buildings": true, "free_upgrades": true,
 			"no_pop_cap": false, "timer_scale": 1.0, "game_speed": 1.0}))

@@ -20,9 +20,11 @@ const WORKER_SCENE := preload("res://scenes/units/worker.tscn")
 const CART_SCENE := preload("res://scenes/units/cart.tscn")
 const HORSE_SCENE := preload("res://scenes/units/horse.tscn")
 const KING_SCENE := preload("res://scenes/units/king.tscn")
+const ANIMAL_SCENE := preload("res://scenes/units/animal.tscn")
+const CARCASS_SCENE := preload("res://scenes/economy/carcass.tscn")
 ## Each player's king: [weapon, armour, shield, cell from the base centre].
 ## If he dies his player loses.
-const KING_LOADOUT := [Equipment.Weapon.SWORD, Equipment.Armor.MAIL, Equipment.Shield.ROUND, Vector2i(0, -2)]
+const KING_LOADOUT := [King.WEAPON, King.ARMOR, King.SHIELD, Vector2i(0, -2)]
 ## A troop mounts its horse once this close (centre to centre, px).
 const MOUNT_REACH := 28.0
 ## A finished storage gets its cart after this many seconds.
@@ -94,10 +96,12 @@ var outfitter: Outfitter
 ## The map of this match (bases, terrain, resources). Every peer generates
 ## it from the id and seed the server picked (see GameMap). Null before.
 var map: GameMap = null
-## Server: map to play (GameMap.Id, -1 = random) and seed (0 = random).
-## main.gd sets them from the lobby before start_server(); the default, a
-## plain open map, is for the headless tests.
+## Server: map to play (GameMap.Id, -1 = random), its size (GameMap.Size)
+## and seed (0 = random). main.gd sets them from the lobby before
+## start_server(); the defaults, a small plain open map, are for the
+## headless tests.
 var map_choice: int = GameMap.Id.OPEN
+var map_size_choice: int = GameMap.Size.SMALL
 var map_seed := 0
 ## Local: cell where the stone wall drag started, or NO_CELL.
 var _wall_from := NO_CELL
@@ -115,6 +119,8 @@ var _tiers: Dictionary[int, PackedInt32Array] = {}
 var _my_tiers := PackedInt32Array([Gear.BASE_TIER, Gear.BASE_TIER])
 ## Server only: players who lost (king killed, surrendered or left).
 var _defeated: Array[int] = []
+## Where this player's king look is read from (tests point it elsewhere).
+var king_look_path := KingLook.SAVE_PATH
 
 
 func _ready() -> void:
@@ -178,12 +184,14 @@ func _on_unit_added(node: Node) -> void:
 func start_server() -> void:
 	var map_id := map_choice if map_choice >= 0 else randi() % GameMap.NAMES.size()
 	var seed_value := map_seed if map_seed != 0 else randi_range(1, 0x7fffffff)
-	_load_map(map_id, seed_value)
+	_load_map(map_id, map_size_choice, seed_value)
 	for entry: Array in map.resources:
 		var node: ResourceNode = RESOURCE_SCENE.instantiate()
 		node.type = entry[0]
-		node.position = NavGrid.centre_of(entry[1])
+		node.position = GameMap.tile_centre(entry[1])
 		resources.add_child(node, true)
+	for entry: Array in Fauna.plan(map, seed_value):
+		spawn_animal(entry[0], GameMap.tile_centre(entry[1]), entry[2])
 	Network.player_joined.connect(_add_player)
 	Network.player_left.connect(defeat)
 	_add_player(1)
@@ -210,16 +218,18 @@ func _add_player(peer_id: int) -> void:
 	_stock[peer_id] = empty
 	var base := _spawn_cell(team)
 	if peer_id > 1:
-		_receive_map.rpc_id(peer_id, map.id, map.map_seed)
+		_receive_map.rpc_id(peer_id, map.id, map.size_id, map.map_seed)
 
-	# Troops and workers start in the middle of the base.
+	# Troops and workers start in the middle of the base. Their offsets are
+	# in map tiles (2 x 2 cells), so they don't stand on each other.
 	for loadout: Array in STARTING_TROOPS:
-		_spawn_unit(UNIT_SCENE, peer_id, team, NavGrid.centre_of(base + loadout[3]), loadout)
+		_spawn_unit(UNIT_SCENE, peer_id, team, _base_spot(base, loadout[3]), loadout)
 	for i in WORKERS_PER_PLAYER:
-		var cell := base + Vector2i(i - WORKERS_PER_PLAYER / 2, 1)
-		_spawn_unit(WORKER_SCENE, peer_id, team, NavGrid.centre_of(cell))
-	var king := _spawn_unit(KING_SCENE, peer_id, team, NavGrid.centre_of(base + KING_LOADOUT[3]), KING_LOADOUT)
+		_spawn_unit(WORKER_SCENE, peer_id, team, _base_spot(base, Vector2i(i - WORKERS_PER_PLAYER / 2, 1)))
+	var king := _spawn_unit(KING_SCENE, peer_id, team, _base_spot(base, KING_LOADOUT[3]), KING_LOADOUT)
 	king.tree_exiting.connect(_on_king_exiting.bind(king))
+	if peer_id == 1:
+		(king as King).apply_look(KingLook.load_saved(king_look_path))  # The host's own; clients send theirs.
 	_send_stock(peer_id)
 
 
@@ -242,6 +252,26 @@ func _spawn_unit(scene: PackedScene, peer_id: int, team: int, pos: Vector2, load
 	unit.position = pos
 	units.add_child(unit, true)
 	return unit
+
+
+## Server only: a wild animal (see Animal, Fauna). Animals of the same
+## species and `herd` graze and fight together.
+func spawn_animal(species: Animal.Species, pos: Vector2, herd: int) -> Animal:
+	var animal := Animal.create(ANIMAL_SCENE, species, pos, herd)
+	animal.tree_exiting.connect(_on_animal_exiting.bind(animal))
+	units.add_child(animal, true)
+	return animal
+
+
+## Server only: a hunted deer or boar leaves its carcass (food) behind.
+func _on_animal_exiting(animal: Animal) -> void:
+	if animal.hp > 0 or animal.food() <= 0 or not is_inside_tree():
+		return
+	var carcass: Carcass = CARCASS_SCENE.instantiate()
+	carcass.species = animal.species
+	carcass.amount = animal.food()
+	carcass.position = animal.position
+	resources.add_child.call_deferred(carcass, true)
 
 
 ## Server only. Spendable stock: only what has reached a storage counts,
@@ -494,24 +524,50 @@ func _clear_local_selection() -> void:
 
 
 ## Every peer: builds the map and blocks its water and rock for pathfinding.
-func _load_map(map_id: int, seed_value: int) -> void:
-	map = GameMap.generate(map_id, seed_value)
+func _load_map(map_id: int, size_id: int, seed_value: int) -> void:
+	map = GameMap.generate(map_id, seed_value, size_id)
 	var nav := $NavGrid as NavGrid
+	nav.set_map_size(map.cells())
 	for cell in map.blocked_cells():
 		nav.set_block(cell, NavGrid.Block.WALL, 0)
 	$Ground.set("map", map)
-	print("Map: %s, seed %d" % [GameMap.display_name(map.id), map.map_seed])
+	print("Map: %s, %s, seed %d" % [GameMap.display_name(map.id), GameMap.SIZE_NAMES[map.size_id], map.map_seed])
 
 
 ## Sent by the server to each client as it joins.
 @rpc("authority", "call_remote", "reliable")
-func _receive_map(map_id: int, seed_value: int) -> void:
-	_load_map(map_id, seed_value)
+func _receive_map(map_id: int, size_id: int, seed_value: int) -> void:
+	_load_map(map_id, size_id, seed_value)
+	request_king_look.rpc_id(1, KingLook.load_saved(king_look_path).to_dict())
 
 
-## Base centre of a team slot (more players than bases share them).
+## Runs on the server: a player sends how their king looks (KingLook, chosen
+## in the unit designer). Cosmetic only; anything odd falls back to the
+## default look (KingLook.from_dict). Only ever dresses the sender's king.
+@rpc("any_peer", "call_remote", "reliable")
+func request_king_look(data: Variant) -> void:
+	if not multiplayer.is_server():
+		return
+	set_king_look(multiplayer.get_remote_sender_id(), data)
+
+
+## Server only: dresses `peer_id`'s king (and nobody else's) as `data` says.
+func set_king_look(peer_id: int, data: Variant) -> void:
+	if not multiplayer.is_server():
+		return
+	for unit in units.get_children():
+		if unit is King and unit.owner_peer == peer_id:
+			(unit as King).apply_look(KingLook.from_dict(data))
+
+
+## Base centre cell of a team slot (more players than bases share them).
 func _spawn_cell(team: int) -> Vector2i:
-	return map.spawns[team % map.spawns.size()]
+	return map.spawn_cell(team % map.spawns.size())
+
+
+## World position `tiles` map tiles away from base cell `base`.
+func _base_spot(base: Vector2i, tiles: Vector2i) -> Vector2:
+	return NavGrid.centre_of(base + tiles * GameMap.TILE_CELLS)
 
 
 func _free_team() -> int:
@@ -661,7 +717,7 @@ func can_place(type_id: int, origin: Vector2i, peer_id := 0, size := Vector2i.ZE
 	if wall and not StoneWall.is_valid_rect(Rect2i(origin, size)):
 		return false
 	var rect := Rect2i(origin, size if wall else BuildingTypes.size_of(type_id))
-	if not Rect2i(Vector2i.ZERO, NavGrid.SIZE).encloses(rect):
+	if not Rect2i(Vector2i.ZERO, NavGrid.map_size).encloses(rect):
 		return false
 	if map and map.is_area_blocked(rect):
 		return false
@@ -676,9 +732,9 @@ func can_place(type_id: int, origin: Vector2i, peer_id := 0, size := Vector2i.ZE
 	for pile: GoodsPile in piles.get_children():
 		if world_rect.grow(GoodsPile.RADIUS).has_point(pile.position):
 			return false
-	# Other players' units block it; our own step aside once it is placed.
+	# Other players' units block it; our own (and animals) step aside once it is placed.
 	for unit: Unit in units.get_children():
-		if unit.owner_peer != peer_id and world_rect.grow(unit.radius()).has_point(unit.position):
+		if unit.owner_peer != peer_id and not unit is Animal and world_rect.grow(unit.radius()).has_point(unit.position):
 			return false
 	return true
 
@@ -1275,12 +1331,12 @@ func place_building(peer_id: int, type_id: int, origin: Vector2i, door_side := 0
 	return building
 
 
-## Server only: our units standing where a building was just placed walk
-## out of its footprint so it can be built.
+## Server only: our units (and animals) standing where a building was just
+## placed walk out of its footprint so it can be built.
 func _clear_footprint(building: Building) -> void:
 	var area := Rect2(building.position, Vector2(building.size_cells) * NavGrid.CELL)
 	for unit: Unit in units.get_children():
-		if unit.owner_peer != building.owner_peer or not area.grow(unit.radius()).has_point(unit.position):
+		if (unit.owner_peer != building.owner_peer and not unit is Animal) or not area.grow(unit.radius()).has_point(unit.position):
 			continue
 		var exit := _nearest_outside(area.grow(NavGrid.CELL), unit.position)
 		unit.command_move(exit)

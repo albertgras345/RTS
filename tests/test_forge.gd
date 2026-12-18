@@ -53,9 +53,9 @@ func _process(delta: float) -> bool:
 		0:
 			_check(BuildingTypes.LIST[ARMOURY_ID]["name"] == "Armoury", "armoury id moved")
 			_check(BuildingTypes.LIST[FORGE_ID]["name"] == "Forge", "forge id moved")
-			_storage = _build(STORAGE_ID, Vector2i(30, 20)) as Storage
-			_forge = _build(FORGE_ID, Vector2i(40, 20)) as Forge
-			_armoury = _build(ARMOURY_ID, Vector2i(30, 30)) as Armoury
+			_storage = _build(STORAGE_ID, Vector2i(60, 40)) as Storage
+			_forge = _build(FORGE_ID, Vector2i(80, 40)) as Forge
+			_armoury = _build(ARMOURY_ID, Vector2i(60, 60)) as Armoury
 			if _storage == null or _forge == null or _armoury == null:
 				_check(false, "buildings should be placed")
 				return _finish()

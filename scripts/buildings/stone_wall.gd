@@ -19,7 +19,7 @@ extends Building
 ## the cells block by block, so cells 4k..4k+3 are block k.
 
 ## Cells per side of a block.
-const BLOCK := 2
+const BLOCK := 4
 const CELLS_PER_BLOCK := BLOCK * BLOCK
 ## Wall thickness in cells: one block.
 const THICKNESS := BLOCK
@@ -272,6 +272,11 @@ func _build_block_list() -> void:
 
 func label() -> String:
 	return "Stone wall"
+
+
+## blocks() lists single cells here; this class groups them (see BLOCK).
+func _span() -> int:
+	return 1
 
 
 ## One stone sprite per block (a keep door: the building door, scaled up),

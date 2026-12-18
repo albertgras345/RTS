@@ -17,6 +17,9 @@ const MAX_HP := 80
 const ATTACK_RANGE := 48.0
 const ARRIVE_DISTANCE := 4.0
 const REPATH_INTERVAL := 0.5
+## Share of the overlap each of two still allies moves apart per frame: a
+## gentle push, so a group that stops spreads out over a few frames.
+const ALLY_PUSH := 0.15
 const HIT_FLASH_TIME := 0.12
 const ARROW_FLIGHT_TIME := 0.25
 const ARROW_LENGTH := 10.0
@@ -97,6 +100,13 @@ var rng := RandomNumberGenerator.new()
 var _path := PackedVector2Array()
 var _path_goal := Vector2.INF
 var _repath_timer := 0.0
+## Server only: this unit walked this frame (or last frame, until its own
+## tick runs). Walking units pass through allies and are blocked by enemies.
+var _walked := false
+## Server only, kept by TacticalAI: this unit's claimed spot round its melee
+## target (an angle), and which fight it was worked out for.
+var surround_angle := 0.0
+var surround_fight := 0
 
 # Local visual state (every peer).
 var _flash_to := Vector2.ZERO
@@ -126,6 +136,7 @@ func _physics_process(delta: float) -> void:
 		_attack_building = null
 		_attack_block = -1
 	var before := position
+	_walked = false
 	if _server_tick(delta):
 		_face(before)
 		_separate()
@@ -295,6 +306,7 @@ func _blocks(attacker: Unit) -> bool:
 func _walk_to(point: Vector2, stop_distance: float, delta: float) -> bool:
 	if position.distance_to(point) <= stop_distance:
 		return true
+	_walked = true
 	if _path_goal.distance_to(point) > NavGrid.CELL * 0.5 or _repath_timer == 0.0 or _path.is_empty():
 		_set_goal(point)
 	var step := speed() * delta
@@ -445,23 +457,64 @@ func _strike_block(building: Building, index: int) -> void:
 	building.damage_block(index, damage())
 
 
-## Push apart from overlapping units so groups don't stack on one point.
+## Server only: walked this frame (see _walked).
+func is_walking() -> bool:
+	return _walked
+
+
+## Server only: standing its ground while fighting (melee or shooting). Holding
+## units are never pushed by allies, nor by enemies that walk into them.
+func is_holding() -> bool:
+	return not _walked and (is_attacking() or _attack_building != null)
+
+
+## Moves this unit out of the units it overlaps. Each unit only moves itself;
+## how much of an overlap it takes depends on both units (`_yield_to`):
+## - Allies: a walking unit passes through allies, and nobody is shoved by
+##   an ally walking past. Still allies push each other gently apart, and a
+##   unit holding its ground is not pushed by allies that aren't.
+## - Enemies block: a unit walking into a still enemy is pushed all the way
+##   out (so it stops or slides along its edge); the still one doesn't move.
 ## Never pushes a unit into a cell it can't walk on (only the push is
 ## undone, not the unit's own movement this frame).
 func _separate() -> void:
 	var before := position
-	for other: Unit in get_tree().get_nodes_in_group("units"):
+	var tree := get_tree()
+	for other: Unit in UnitGrid.near(tree, position, radius() + UnitGrid.max_radius(tree)):
 		if other == self:
 			continue
 		var away := position - other.position
 		var dist := away.length()
 		var min_dist := radius() + other.radius()
-		if dist < min_dist and dist > 0.01:
-			position += away / dist * (min_dist - dist) * 0.5
+		if dist >= min_dist:
+			continue
+		var share := _yield_to(other)
+		if share <= 0.0:
+			continue
+		# Exactly on top of each other: split along a fixed, per-unit direction.
+		var dir := away / dist if dist > 0.01 else Vector2.from_angle(float(get_instance_id() % 628) / 100.0)
+		position += dir * (min_dist - dist) * share
 	var nav := _nav()
 	if nav and not nav.is_walkable(NavGrid.cell_of(position), owner_peer) \
 			and nav.is_walkable(NavGrid.cell_of(before), owner_peer):
 		position = before
+
+
+## Share (0 to 1) of the overlap with `other` that this unit moves out of.
+func _yield_to(other: Unit) -> float:
+	var walking := is_walking()
+	var other_walking := other.is_walking()
+	if not is_enemy_of(other):
+		if walking or other_walking:
+			return 0.0
+		if is_holding() != other.is_holding():
+			return 0.0 if is_holding() else ALLY_PUSH * 2.0
+		return ALLY_PUSH
+	if walking != other_walking:
+		return 1.0 if walking else 0.0
+	if not walking and is_holding() != other.is_holding():
+		return 0.0 if is_holding() else 1.0
+	return 0.5
 
 
 ## Visual only, sent by the server to everyone.
@@ -477,8 +530,8 @@ func _draw() -> void:
 	var r := radius()
 	# A team-coloured spot on the ground, then the sprite (horses turn to
 	# `facing`; people stay upright).
-	draw_circle(Vector2.ZERO, r, Color(colour, 0.35))
-	draw_arc(Vector2.ZERO, r, 0.0, TAU, 24, Color(colour, 0.8), 1.5)
+	draw_spot(self, Vector2.ZERO, 1.0, r, colour)
+	_draw_under()
 	var path := Sprites.unit_sprite(self)
 	var angle := facing + Sprites.FACING_OFFSET if Sprites.turns_with_facing(path) else 0.0
 	Sprites.draw_centred(self, path, Vector2.ZERO, angle, colour)
@@ -491,17 +544,43 @@ func _draw() -> void:
 		_draw_attack(to_local(_flash_to), 1.0 - _flash_time / attack_visual_time())
 
 
+## Draws under the sprite (above the ground spot). King overrides it (cape).
+func _draw_under() -> void:
+	pass
+
+
 ## Draws what the sprite doesn't show. Worker and Horse override it. The
 ## sprite already shows the weapon class; a shield is a small icon on the
 ## left arm, and armour a ring in its colour (thicker each tier).
 func _draw_extra() -> void:
-	var r := radius()
+	draw_gear(self, Vector2.ZERO, 1.0, radius(), armor, shield, facing, TEAM_COLOURS[team % TEAM_COLOURS.size()])
+
+
+## Draws a troop on foot with this loadout exactly as a match shows it,
+## centred on `at` and `zoom` times bigger. The unit designer's preview uses
+## it, so what you design is what you get.
+static func draw_troop(canvas: CanvasItem, at: Vector2, zoom: float, weapon: Equipment.Weapon,
+		armor: Equipment.Armor, shield: Equipment.Shield, team_colour: Color, facing_ := 0.0) -> void:
+	draw_spot(canvas, at, zoom, RADIUS, team_colour)
+	Sprites.draw_centred(canvas, Sprites.troop_sprite(weapon), at, 0.0, team_colour, zoom)
+	draw_gear(canvas, at, zoom, RADIUS, armor, shield, facing_, team_colour)
+
+
+## The team-coloured spot on the ground under a unit of radius `r`.
+static func draw_spot(canvas: CanvasItem, at: Vector2, zoom: float, r: float, team_colour: Color) -> void:
+	canvas.draw_circle(at, r * zoom, Color(team_colour, 0.35))
+	canvas.draw_arc(at, r * zoom, 0.0, TAU, 24, Color(team_colour, 0.8), 1.5 * zoom)
+
+
+## Armour ring and shield icon (see _draw_extra).
+static func draw_gear(canvas: CanvasItem, at: Vector2, zoom: float, r: float, armor: Equipment.Armor,
+		shield: Equipment.Shield, facing_: float, team_colour: Color) -> void:
 	if armor != Equipment.Armor.NONE:
 		var width := 0.5 + Equipment.tier(armor) * 0.75
-		draw_arc(Vector2.ZERO, r + 1.5, 0.0, TAU, 24, Equipment.armor_colour(armor), width)
+		canvas.draw_arc(at, (r + 1.5) * zoom, 0.0, TAU, 24, Equipment.armor_colour(armor), width * zoom)
 	if shield != Equipment.Shield.NONE:
-		var at := Vector2(r * 0.55, -r * 0.65).rotated(facing)
-		Sprites.draw_centred(self, "icons/shield", at, 0.0, TEAM_COLOURS[team % TEAM_COLOURS.size()], 0.3)
+		var offset := Vector2(r * 0.55, -r * 0.65).rotated(facing_) * zoom
+		Sprites.draw_centred(canvas, "icons/shield", at + offset, 0.0, team_colour, 0.3 * zoom)
 
 
 ## Draws the attack towards `to` (local coordinates). `progress` goes from 0
