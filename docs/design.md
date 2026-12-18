@@ -130,6 +130,25 @@ A **unit design** (`UnitPreset`) says what a troop carries in each slot: **main 
 - Paths: see `NavGrid` under Buildings (walls and doors).
 - A group sent somewhere forms up facing the way it travelled: melee in front, ranged behind, workers at the back. Units keep their left/right order so they don't cross.
 
+## Fauna (wild animals)
+
+Realistic European wildlife, no fantasy beasts. Animals belong to nobody (`Animal.NEUTRAL`, owner 0), live round a home spot and are run by the server like any unit (`scripts/units/animal.gd`). *First version implemented.*
+
+| Animal | HP | Walk / run | Bite | Group | Temper | Carcass food |
+|--------|----|-----------|------|-------|--------|--------------|
+| Deer | 35 | 60 / 185 | - | herd of 3-5 | Shy: runs from anyone within 130 px, and from whoever hits it | 100 |
+| Boar | 70 | 55 / 150 | 10 piercing, every 1.2 s | 1-2 | Defensive: charges whoever hurts it | 150 |
+| Wolf | 50 | 70 / 165 | 9 cutting, every 1.0 s | pack of 2-3 | Predator: attacks people within 150 px while in its territory (260 px round its den); the pack joins in; under 30% hp it runs | none |
+
+- **Hunting**: right-click an animal to attack it, like an enemy unit. Bows suit deer, which outrun everything on foot. Troops never chase deer or boars on their own, but they do fight wolves (and any animal that is attacking) on sight. Workers can be ordered to attack too (3 damage).
+- **Leash**: a boar or wolf drops a chase once it or its target is more than 380 px from home, and walks back.
+- **Carcass**: a dead deer or boar leaves a carcass where it fell: a food resource workers gather like berries and take to a food gatherer. It doesn't rot: it stays until gathered.
+- **Where they live** (`scripts/game/fauna.gd`): placed once by the server at match start, point-symmetric like the map. Deer herds by woods and berries, boars in the woods, both at least 16 cells from any base; wolf packs at least 22 cells out, so towards the middle. Per half map on 128 x 72: 3 deer herds, 2 boar groups, 1 wolf pack; bigger maps get more. None on the plain test map.
+- Animals don't block building placement; one standing where a building goes is moved out. They can't pass anyone's doors.
+- Debug menu (F1): spawn a deer herd, two boars or a wolf pack at the screen centre.
+- Sprites seen from above, head up, turned to where the animal faces: `assets/sprites/units/deer|boar|wolf.png`; carcasses `assets/sprites/resources/<animal>_carcass.png`. Cut from `assets/sprites/source/fauna.png`. Minimap: small tan dots.
+- Later: animals that don't come back once hunted out vs. slow respawn; horses or hunting dogs; wolves preying on deer and on undefended sheep/livestock; pelts or hides as a resource; a "hunter" worker job that kills and gathers by itself.
+
 ## AI
 
 Two separate layers:
@@ -156,11 +175,14 @@ Two separate layers:
 
 ## Maps
 
-- The map is 128 x 72 cells (3072 x 1728 px). The host picks it in the lobby ("Map: Random / Riverlands / Highlands"); quick testing: `-- --host --map=highlands --seed=123`. The map name and seed are printed when a match starts, so a map can be replayed exactly.
+- **Grid**: nav cells are 12 px (`NavGrid.CELL`). Buildings are made of wall blocks of 2 x 2 cells (`Building.WALL_BLOCK`, so they look as before on a finer placement grid), stone wall blocks are 4 x 4 cells, and maps are drawn in tiles of 2 x 2 cells (`GameMap.TILE_CELLS`, 24 px).
+- **Sizes** (all square): small 96 x 96 tiles (2304 x 2304 px), medium 192 x 192 (4 times the area, the default) and large 288 x 288 (9 times). The host picks map and size in the lobby ("Map: Random / Riverlands / Highlands", "Size: Small / Medium / Large"); quick testing: `-- --host --map=highlands --size=large --seed=123`. Bigger sizes scale the same template: bases keep their place relative to the map, and there are more forests, ridges, lakes, fords and resource spots. `NavGrid.map_size` holds the current size in cells. The map, size and seed are printed when a match starts, so a map can be replayed exactly.
+- **Minimap**: square, flush in the bottom-right corner; buildings are squares, units are dots.
 - **Method** (`scripts/game/game_map.gd`): one hand-made template per map, like Age of Empires random map scripts, with seeded randomness for the details. Each map is **point-symmetric** (the bottom half is the top half turned 180 degrees), so facing bases get the same ground and resources. A flood fill checks every base reaches the others; a map that fails is drawn again. Considered and not used: pure noise terrain (hard to keep fair and readable), wave function collapse and search-based generation (more work than two maps need).
-- **Sync**: only the server picks the map id and seed. Each client gets the two numbers when it joins and builds the same terrain itself (integer-only randomness). Resource nodes come through the usual spawner.
+- **Sync**: only the server picks the map id and seed. Each client gets the map id, size and seed when it joins and builds the same terrain itself (integer-only randomness). Resource nodes come through the usual spawner.
 - **Terrain**: water and rock block units and buildings (NavGrid walls with owner 0); fords, dirt and dark grass are walkable. Bases (12 cells around each start) are always clear and get the standard resource clusters, slightly shifted each match.
 - **Riverlands**: west against east, a 4-cell river winds down the middle with 2 to 5 fords; woods on both banks, berries near the river, a stone and a metal spot per side.
 - **Highlands**: rocky ridges with passes, small lakes, and a ring of rock around the centre (open north/south or east/west, sometimes both) holding rich stone and metal.
+- **Resources on the map**: trees come packed in groves and forests. Stone and metal are **rocks**: several square blocks on touching cells (stone 60, metal 50 each). Blocks are solid, so units walk around a rock; a block breaks when mined out, opening its cell. Workers mine a rock from the outside in: one sent to an inner block takes the nearest exposed one. Each base gets a grove, one stone rock and one metal rock, plus its berry bushes.
 - Up to 4 bases per map: 0 vs 1 is the 2-player match (opposite corners), 2 and 3 are for more players. With fewer players, the empty bases' resources are free to take.
 - Headless tests that start a match use a plain "Open" map (the old fixed bases, no obstacles), which `Game.map_choice` defaults to.

@@ -107,7 +107,7 @@ func command_gather(resource: ResourceNode) -> void:
 	_moving = false
 	if carried_amount > 0 and carried_type != resource.type:
 		carried_amount = 0  # Drops the other load, like most RTS games.
-	_set_resource(resource)
+	_set_resource(resource.harvest_target())  # Inside a rock: its outside first.
 	_job = Job.TO_RESOURCE if carried_amount < CAPACITY else Job.TO_CAMP
 
 
@@ -248,7 +248,7 @@ func _find_new_resource() -> bool:
 	var best: ResourceNode = null
 	var best_dist := SEARCH_RADIUS
 	for node: ResourceNode in get_tree().get_nodes_in_group("resources"):
-		if node.type != _resource_type or node.is_depleted():
+		if node.type != _resource_type or node.is_depleted() or not node.is_exposed():
 			continue
 		var dist := _resource_spot.distance_to(node.position)
 		if dist <= best_dist:

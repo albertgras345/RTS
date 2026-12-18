@@ -39,7 +39,7 @@ func _draw() -> void:
 		draw_rect(_ghost, colour, false, 2.0)
 	if _ghost.size != Vector2.ZERO and _ghost_side >= 0:  # -1: a stone wall, no ring or door.
 		var colour := Color(0.3, 0.9, 0.4) if _ghost_ok else Color(0.95, 0.3, 0.25)
-		var cell := NavGrid.CELL
+		var cell := NavGrid.CELL * Building.WALL_BLOCK
 		# Wall ring and door, so you can see the shape before placing.
 		draw_rect(_ghost.grow(-cell), Color(colour, 0.6), false, 1.0)
 		var columns := int(round(_ghost.size.x / cell))
