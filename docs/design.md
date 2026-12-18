@@ -150,5 +150,6 @@ Two separate layers:
 - **Terrain**: water and rock block units and buildings (NavGrid walls with owner 0); fords, dirt and dark grass are walkable. Bases (12 cells around each start) are always clear and get the standard resource clusters, slightly shifted each match.
 - **Riverlands**: west against east, a 4-cell river winds down the middle with 2 to 5 fords; woods on both banks, berries near the river, a stone and a metal spot per side.
 - **Highlands**: rocky ridges with passes, small lakes, and a ring of rock around the centre (open north/south or east/west, sometimes both) holding rich stone and metal.
+- **Resources on the map**: trees come packed in groves and forests. Stone and metal are **rocks**: several square blocks on touching cells (stone 60, metal 50 each). Blocks are solid, so units walk around a rock; a block breaks when mined out, opening its cell. Workers mine a rock from the outside in: one sent to an inner block takes the nearest exposed one. Each base gets a grove, one stone rock and one metal rock, plus its berry bushes.
 - Up to 4 bases per map: 0 vs 1 is the 2-player match (opposite corners), 2 and 3 are for more players. With fewer players, the empty bases' resources are free to take.
 - Headless tests that start a match use a plain "Open" map (the old fixed bases, no obstacles), which `Game.map_choice` defaults to.
