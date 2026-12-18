@@ -6,7 +6,7 @@ extends Node
 ## AStarGrid2D because doors make passability depend on who is walking.
 
 const CELL := 24.0
-const SIZE := Vector2i(80, 45)  # 1920 x 1080 px
+const SIZE := Vector2i(128, 72)  # 3072 x 1728 px (maps: GameMap)
 
 enum Block { OPEN, WALL, DOOR }
 

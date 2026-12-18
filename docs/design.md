@@ -133,3 +133,14 @@ Two separate layers:
 
 - Population cap, how new units are produced.
 - Map: size, fog of war, terrain types.
+
+## Maps
+
+- The map is 128 x 72 cells (3072 x 1728 px). The host picks it in the lobby ("Map: Random / Riverlands / Highlands"); quick testing: `-- --host --map=highlands --seed=123`. The map name and seed are printed when a match starts, so a map can be replayed exactly.
+- **Method** (`scripts/game/game_map.gd`): one hand-made template per map, like Age of Empires random map scripts, with seeded randomness for the details. Each map is **point-symmetric** (the bottom half is the top half turned 180 degrees), so facing bases get the same ground and resources. A flood fill checks every base reaches the others; a map that fails is drawn again. Considered and not used: pure noise terrain (hard to keep fair and readable), wave function collapse and search-based generation (more work than two maps need).
+- **Sync**: only the server picks the map id and seed. Each client gets the two numbers when it joins and builds the same terrain itself (integer-only randomness). Resource nodes come through the usual spawner.
+- **Terrain**: water and rock block units and buildings (NavGrid walls with owner 0); fords, dirt and dark grass are walkable. Bases (12 cells around each start) are always clear and get the standard resource clusters, slightly shifted each match.
+- **Riverlands**: west against east, a 4-cell river winds down the middle with 2 to 5 fords; woods on both banks, berries near the river, a stone and a metal spot per side.
+- **Highlands**: rocky ridges with passes, small lakes, and a ring of rock around the centre (open north/south or east/west, sometimes both) holding rich stone and metal.
+- Up to 4 bases per map: 0 vs 1 is the 2-player match (opposite corners), 2 and 3 are for more players. With fewer players, the empty bases' resources are free to take.
+- Headless tests that start a match use a plain "Open" map (the old fixed bases, no obstacles), which `Game.map_choice` defaults to.
