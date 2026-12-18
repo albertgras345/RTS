@@ -20,6 +20,8 @@ Realistic medieval. No magic or fantasy creatures. Placeholder art is drawn in c
 | House | 60 | 20 | | |
 | Barracks | 120 | 80 | | 20 |
 | Stable | 120 | 40 | 50 | |
+| Church | 150 | 120 | | |
+| Forge | 80 | 60 | | 30 |
 
 ## Debug menu (F1)
 
