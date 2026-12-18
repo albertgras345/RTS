@@ -3,11 +3,15 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://dc40jtg7l513d"
-valid=false
+path="res://.godot/imported/wolf.png-0dde76846e1edd663427c6acef97b121.ctex"
+metadata={
+"vram_texture": false
+}
 
 [deps]
 
 source_file="res://assets/sprites/units/wolf.png"
+dest_files=["res://.godot/imported/wolf.png-0dde76846e1edd663427c6acef97b121.ctex"]
 
 [params]
 
