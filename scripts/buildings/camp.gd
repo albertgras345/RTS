@@ -6,9 +6,11 @@ extends Building
 ## take it: that's how stealing works.
 
 const ANY := -1
+## Takes nothing from workers (a Tannery: carts bring it carcasses).
+const NONE := -2
 const KIND_NAMES: Array[String] = ["Lumber camp", "Quarry", "Food gatherer", "Mine"]
 
-## The ResourceNode.Type this camp takes, or ANY.
+## The ResourceNode.Type this camp takes, ANY or NONE.
 @export var accepts: int = ANY
 
 ## Amount held per ResourceNode.Type. Replicated.

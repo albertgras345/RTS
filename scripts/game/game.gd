@@ -266,7 +266,7 @@ func spawn_animal(species: Animal.Species, pos: Vector2, herd: int) -> Animal:
 	return animal
 
 
-## Server only: a hunted deer or boar leaves its carcass (food) behind.
+## Server only: a hunted animal leaves its carcass (food) behind.
 func _on_animal_exiting(animal: Animal) -> void:
 	if animal.hp > 0 or animal.food() <= 0 or not is_inside_tree():
 		return
@@ -1179,6 +1179,8 @@ func request_gather(unit_names: PackedStringArray, resource_name: String) -> voi
 	for unit in _owned_units(unit_names):
 		if unit is Worker:
 			(unit as Worker).command_gather(node)
+		elif unit is Cart and node is Carcass:
+			(unit as Cart).command_haul(node as Carcass)  # To our tannery.
 		else:
 			unit.command_move(node.position)
 
@@ -1475,6 +1477,8 @@ func _release_building(building: Building) -> void:
 		gear = (building as Forge).output
 	elif building is Armoury:
 		gear = (building as Armoury).gear
+	if building is Tannery:
+		_drop_carcasses(building as Tannery)
 	var total := Gear.total(gear)
 	for amount in held:
 		total += amount
@@ -1485,6 +1489,17 @@ func _release_building(building: Building) -> void:
 			pile.stored = held.duplicate()
 		pile.gear = gear.duplicate()
 		piles.add_child(pile, true)
+
+
+## Server only: a removed or destroyed tannery's queued carcasses fall to
+## the ground round its centre, for workers or another cart.
+func _drop_carcasses(tannery: Tannery) -> void:
+	for i in tannery.queued():
+		var carcass: Carcass = CARCASS_SCENE.instantiate()
+		carcass.species = tannery.queue[i * 2]
+		carcass.amount = tannery.queue[i * 2 + 1]
+		carcass.position = tannery.centre() + Vector2.RIGHT.rotated(TAU * i / Tannery.QUEUE_SIZE) * NavGrid.CELL * 2.0
+		resources.add_child.call_deferred(carcass, true)
 
 
 ## Server only: how many workers (troops=false) or troops (troops=true) the

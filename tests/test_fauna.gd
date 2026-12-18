@@ -9,7 +9,7 @@ extends SceneTree
 ##  3. A deer runs from a troop that comes close.
 ##  4. A boar charges whoever hits it.
 ##  5. Wolves attack a troop in their territory, the whole pack.
-##  6. A dead deer leaves a carcass (food); a dead wolf leaves none.
+##  6. A dead deer and a dead wolf each leave a carcass (food).
 ##  7. A chased deer tires and stops after Animal.FLEE_BOUT.
 ##  8. A wolf that can't reach its prey gives up after Animal.CHASE_TIME.
 
@@ -201,13 +201,17 @@ func _check_carcass() -> void:
 	for node in _game.get_node("Resources").get_children():
 		if node is Carcass:
 			carcasses.append(node)
-	_check(carcasses.size() == 1, "only the deer leaves a carcass (got %d)" % carcasses.size())
-	if carcasses.is_empty():
+	_check(carcasses.size() == 2, "the deer and the wolf each leave a carcass (got %d)" % carcasses.size())
+	var deer: Carcass = null
+	for carcass in carcasses:
+		if carcass.species == Animal.Species.DEER:
+			deer = carcass
+	if deer == null:
+		_check(false, "the deer leaves a carcass")
 		return
-	var carcass := carcasses[0]
-	_check(carcass.type == ResourceNode.Type.FOOD and carcass.amount == Animal.FOOD[Animal.Species.DEER],
+	_check(deer.type == ResourceNode.Type.FOOD and deer.amount == Animal.FOOD[Animal.Species.DEER],
 			"the carcass holds the deer's food")
-	_check(carcass.position.distance_to(_deer_spot) < 1.0, "the carcass lies where the deer fell")
+	_check(deer.position.distance_to(_deer_spot) < 1.0, "the carcass lies where the deer fell")
 
 
 # 7-8. Deer tire, wolves give up. The troop is put next to each animal every

@@ -15,6 +15,7 @@ const STONE_WALL_SCENE := preload("res://scenes/buildings/stone_wall.tscn")
 const CHURCH_SCENE := preload("res://scenes/buildings/church.tscn")
 const FORGE_SCENE := preload("res://scenes/buildings/forge.tscn")
 const ARMOURY_SCENE := preload("res://scenes/buildings/armoury.tscn")
+const TANNERY_SCENE := preload("res://scenes/buildings/tannery.tscn")
 ## Sizes in cells: always whole wall blocks (Building.WALL_BLOCK).
 const CAMP_SIZE := Vector2i(8, 8)
 const STORAGE_SIZE := Vector2i(12, 12)
@@ -47,6 +48,9 @@ const LIST := [
 		"size": Vector2i(StoneWall.DEFAULT_BLOCKS * StoneWall.BLOCK, StoneWall.THICKNESS)},
 	# Holds the forge's gear until troops pick it up.
 	{"name": "Armoury", "scene": ARMOURY_SCENE, "size": Vector2i(10, 10), "accepts": -1},
+	# Carts bring it carcasses; it slowly turns them into food (and metal
+	# from wolves). See Tannery.
+	{"name": "Tannery", "scene": TANNERY_SCENE, "size": Vector2i(10, 10), "accepts": Camp.NONE},
 ]
 
 

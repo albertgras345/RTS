@@ -19,6 +19,7 @@ const BUILDINGS := {
 	"Forge": [80, 60, 0, 30],
 	"Stone wall": [0, 40, 0, 0],
 	"Armoury": [80, 40, 0, 0],
+	"Tannery": [70, 20, 0, 0],
 }
 ## An extra cart, bought at a storage (each storage gets its first free).
 const CART := [60, 0, 20, 0]

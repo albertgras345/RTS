@@ -10,16 +10,22 @@ extends Unit
 ## destroyed storage or camp) are picked up the same way, by anyone's cart.
 ## Carts can't fight; enemies can destroy them.
 ##
-## Gear: idle carts take turns between three jobs: hauling from camps (as
-## above), bringing the forge the wood, food and metal it still wants from
-## their storage, and taking finished gear from the forge to the nearest own
-## armoury. Gear has its own room (GEAR_CAPACITY items) and always goes to an
+## Jobs: idle carts take turns between four: hauling from camps (as above),
+## bringing the forge the wood, food and metal it still wants from their
+## storage, taking finished gear from the forge to the nearest own armoury,
+## and taking carcasses to a tannery (below). Gear has its own room (GEAR_CAPACITY items) and always goes to an
 ## armoury; a right-click on an enemy armoury or any forge picks its gear up.
 ##
 ## Orders (the cart panel): `job` limits the jobs it takes turns at, `goods`
 ## limits camp and pile hauling to one resource, and `route` (building names,
 ## set with Ctrl+right-click) limits it to those camps and forges. A storage
 ## can buy more carts (Storage.MAX_CARTS); bought ones share its jobs.
+## Carcass runs count as camp work for `job`, and the route must list the
+## tannery.
+##
+## Carcasses: with an own Tannery that has room, a carcass run goes for the
+## nearest carcass lying within CARCASS_RANGE of the tannery; it loads the whole carcass and drops it in the tannery's queue.
+## A right-click on a carcass hauls that one.
 
 const CART_HP := 150
 const CART_RADIUS := 11.0
@@ -33,8 +39,13 @@ const LOAD_TIME := 1.0
 const UNLOAD_TIME := 1.0
 ## How often an idle cart looks for a camp with goods.
 const IDLE_CHECK := 1.0
+## Carts fetch carcasses on their own up to this far from the tannery.
+const CARCASS_RANGE := 900.0
+## How close the cart gets to a carcass to load it.
+const CARCASS_REACH := 24.0
 
-enum State { IDLE, TO_CAMP, LOADING, TO_STORAGE, UNLOADING, MANUAL }
+enum State { IDLE, TO_CAMP, LOADING, TO_STORAGE, UNLOADING, MANUAL,
+		TO_CARCASS, LOADING_CARCASS, TO_TANNERY, UNLOADING_CARCASS }
 ## Which jobs an idle cart takes turns at.
 enum Job { AUTO, CAMPS, FORGE }
 const JOB_NAMES: Array[String] = ["All jobs", "Camps only", "Forge only"]
@@ -64,6 +75,12 @@ const MAX_ROUTE := 8
 		route = value
 		queue_redraw()
 
+## Animal.Species of the carcass on board, or -1. Replicated (drawn).
+@export var carcass_species := -1:
+	set(value):
+		carcass_species = value
+		queue_redraw()
+
 ## Server only: the storage this cart belongs to.
 var home: Storage = null
 
@@ -74,6 +91,11 @@ var _state := State.IDLE
 var _camp = null
 var _priority := false
 var _timer := 0.0
+## Carcass run: the carcass we go for, what is left in the one on board,
+## and the tannery it goes to.
+var _carcass: Carcass = null
+var _carcass_amount := 0
+var _tannery: Tannery = null
 ## Forge supply run: the forge the goods go to, and what we take for it
 ## from the storage (other carts subtract it from what the forge wants).
 var _dest: Forge = null
@@ -137,6 +159,29 @@ func state() -> State:
 	return _state
 
 
+func has_carcass() -> bool:
+	return carcass_species >= 0
+
+
+## Server only: the tannery this cart is taking (or fetching) a carcass for.
+func tannery_target() -> Tannery:
+	return _tannery if is_instance_valid(_tannery) else null
+
+
+## Server only: the carcass this cart is going to load.
+func carcass_target() -> Carcass:
+	return _carcass if is_instance_valid(_carcass) else null
+
+
+## Server only: haul this carcass to our tannery. Any goods on board stay.
+func command_haul(carcass: Carcass) -> void:
+	_clear_orders()
+	_drop_supply()
+	_camp = null
+	_priority = false
+	_tannery = null
+	_carcass = carcass
+	_state = State.TO_TANNERY if has_carcass() else State.TO_CARCASS
 ## Server only: the forge this cart is supplying, or null.
 func supplying() -> Forge:
 	return _dest if is_instance_valid(_dest) else null
@@ -210,6 +255,7 @@ func _prune_route() -> void:
 ## is full it unloads first.
 func command_pickup(camp) -> void:
 	_clear_orders()
+	_carcass = null
 	_drop_supply()
 	_camp = camp
 	_priority = true
@@ -220,6 +266,7 @@ func command_pickup(camp) -> void:
 ## Server only: drive home, unload and resume the loop.
 func command_go_home() -> void:
 	_clear_orders()
+	_carcass = null
 	_drop_supply()
 	_camp = null
 	_priority = false
@@ -230,6 +277,7 @@ func command_go_home() -> void:
 
 ## Manual move: the cart drives there, then resumes its loop.
 func command_move(point: Vector2) -> void:
+	_carcass = null
 	_drop_supply()
 	_camp = null
 	_priority = false
@@ -261,6 +309,9 @@ func _server_tick(delta: float) -> bool:
 			_timer -= delta
 			if _timer <= 0.0:
 				_timer = IDLE_CHECK
+				if has_carcass() and _find_tannery() != null:
+					_state = State.TO_TANNERY
+					return true
 				if home == null:
 					return false  # Nowhere to take goods: wait for a storage.
 				_prune_route()
@@ -296,7 +347,133 @@ func _server_tick(delta: float) -> bool:
 				else:
 					_state = State.TO_CAMP if _priority and is_instance_valid(_camp) else State.IDLE
 				_timer = 0.0
+		State.TO_CARCASS, State.LOADING_CARCASS, State.TO_TANNERY, State.UNLOADING_CARCASS:
+			_carcass_tick(delta)
 	return true
+
+
+# --- Carcasses ---
+
+func _carcass_tick(delta: float) -> void:
+	match _state:
+		State.TO_CARCASS:
+			if not is_instance_valid(_carcass) or _carcass.is_depleted():
+				_end_carcass_run()
+			elif position.distance_to(_carcass.position) <= CARCASS_REACH:
+				_state = State.LOADING_CARCASS
+				_timer = LOAD_TIME
+			elif _walk_to(_carcass.position, CARCASS_REACH * 0.5, delta) \
+					and position.distance_to(_carcass.position) > CARCASS_REACH:
+				_end_carcass_run()  # Can't reach it.
+		State.LOADING_CARCASS:
+			_timer -= delta
+			if _timer > 0.0:
+				return
+			if is_instance_valid(_carcass) and not _carcass.is_depleted() \
+					and position.distance_to(_carcass.position) <= CARCASS_REACH * 1.5:
+				carcass_species = _carcass.species
+				_carcass_amount = _carcass.take(_carcass.amount)  # Removes it.
+				_carcass = null
+				_state = State.TO_TANNERY
+			else:
+				_end_carcass_run()
+		State.TO_TANNERY:
+			var tannery := _find_tannery()
+			if not has_carcass() or tannery == null:
+				_end_carcass_run()
+			elif tannery.interior_rect().has_point(position):
+				_state = State.UNLOADING_CARCASS
+				_timer = UNLOAD_TIME
+			elif _walk_to(tannery.centre(), 2.0, delta) and not tannery.interior_rect().has_point(position):
+				_end_carcass_run()  # Can't get in.
+		State.UNLOADING_CARCASS:
+			_timer -= delta
+			if _timer > 0.0:
+				return
+			var tannery := tannery_target()
+			if tannery and tannery.interior_rect().has_point(position) \
+					and tannery.add_carcass(carcass_species, _carcass_amount):
+				carcass_species = -1
+				_carcass_amount = 0
+			_end_carcass_run()
+
+
+## Back to the loop; a carcass still on board is tried again later.
+func _end_carcass_run() -> void:
+	_carcass = null
+	_tannery = null
+	_state = State.IDLE
+	_timer = IDLE_CHECK
+
+
+## Picks the nearest carcass near a tannery of ours with room, that no other
+## cart is fetching, on our route. Only with an empty cart. Sets the state;
+## false if none.
+func _carcass_job() -> bool:
+	if load_total() > 0 or gear_total() > 0 or has_carcass():
+		return false
+	var best: Carcass = null
+	var best_tannery: Tannery = null
+	var best_dist := INF
+	for camp: Camp in get_tree().get_nodes_in_group("camps"):
+		var tannery := camp as Tannery
+		if tannery == null or _room_in(tannery) <= 0 or not serves(tannery):
+			continue
+		for node: ResourceNode in get_tree().get_nodes_in_group("resources"):
+			var carcass := node as Carcass
+			if carcass == null or carcass.is_depleted() or _claimed(carcass):
+				continue
+			if carcass.position.distance_to(tannery.centre()) > CARCASS_RANGE:
+				continue
+			var dist := position.distance_to(carcass.position)
+			if dist < best_dist:
+				best = carcass
+				best_tannery = tannery
+				best_dist = dist
+	if best == null:
+		return false
+	_carcass = best
+	_tannery = best_tannery
+	_state = State.TO_CARCASS
+	return true
+
+
+## Free places in an own working tannery's queue, less the carcasses other
+## carts are bringing it. 0 for anyone else's.
+func _room_in(tannery: Tannery) -> int:
+	if tannery.owner_peer != owner_peer or not tannery.is_working() or tannery.is_queued_for_deletion():
+		return 0
+	var room := Tannery.QUEUE_SIZE - tannery.queued()
+	for cart: Cart in get_tree().get_nodes_in_group("carts"):
+		if cart != self and cart.tannery_target() == tannery \
+				and (cart.has_carcass() or cart.carcass_target() != null):
+			room -= 1
+	return room
+
+
+func _claimed(carcass: Carcass) -> bool:
+	for cart: Cart in get_tree().get_nodes_in_group("carts"):
+		if cart != self and cart.carcass_target() == carcass:
+			return true
+	return false
+
+
+## The tannery our carcass goes to: the chosen one while it has room, else
+## the nearest own one with room. Null if none.
+func _find_tannery() -> Tannery:
+	if is_instance_valid(_tannery) and _room_in(_tannery) > 0:
+		return _tannery
+	_tannery = null
+	var best_dist := INF
+	for camp: Camp in get_tree().get_nodes_in_group("camps"):
+		var tannery := camp as Tannery
+		if tannery == null or _room_in(tannery) <= 0:
+			continue
+		var dist := position.distance_squared_to(tannery.centre())
+		if dist < best_dist:
+			_tannery = tannery
+			best_dist = dist
+	return _tannery
 
 
 func _to_camp_tick(delta: float) -> void:
@@ -337,9 +514,15 @@ func _source_empty(source) -> bool:
 ## Picks the next job, taking turns: camps, forge supply, forge gear.
 ## Returns false if there is nothing to do.
 func _choose_job() -> bool:
-	for i in 3:
-		var kind := (_turn + i) % 3
-		if (job == Job.CAMPS and kind != 0) or (job == Job.FORGE and kind == 0):
+	for i in 4:
+		var kind := (_turn + i) % 4
+		# Carcass runs (3) count as camp work.
+		if (job == Job.CAMPS and kind in [1, 2]) or (job == Job.FORGE and kind in [0, 3]):
+			continue
+		if kind == 3:
+			if _carcass_job():
+				_turn = 0
+				return true
 			continue
 		var found := false
 		match kind:
@@ -553,6 +736,9 @@ func _draw() -> void:
 	draw_circle(Vector2.ZERO, radius(), Color(colour, 0.35))
 	draw_arc(Vector2.ZERO, radius(), 0.0, TAU, 24, Color(colour, 0.8), 1.5)
 	Sprites.draw_centred(self, "units/cart", Vector2.ZERO, facing + Sprites.FACING_OFFSET, colour)
+	if carcass_species >= 0:
+		Sprites.draw_centred(self, "resources/%s_carcass" % Animal.NAMES[carcass_species].to_lower(),
+				Vector2.ZERO, facing + Sprites.FACING_OFFSET, Color.WHITE, 0.5)
 	# Cargo: one small icon per type carried.
 	var x := -8.0
 	for type in cargo.size():
