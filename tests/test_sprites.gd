@@ -29,6 +29,9 @@ func _initialize() -> void:
 		_has(Sprites.portrait_of(unit))
 		unit.free()
 	_check(Sprites.team_texture("units/worker") != null, "worker team band")
+	for species in Animal.NAMES.size():
+		_has("units/" + Animal.NAMES[species].to_lower())
+		_has("resources/%s_carcass" % Animal.NAMES[species].to_lower())
 	for entry: Dictionary in BuildingTypes.LIST:
 		if not entry.get("wall", false):
 			_check(Sprites.emblem_of(entry["name"]) != "", "%s has an emblem" % entry["name"])

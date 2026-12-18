@@ -15,6 +15,9 @@ const VIEW := Color(1, 1, 1, 0.9)
 const RESOURCE_GREYS: Array[Color] = [Color("1c241e"), Color("9a9a9a"), Color("4c5a4e"), Color("6e6e6e")]
 ## Radius of a unit's dot, in minimap px.
 const UNIT_DOT := 1.5
+## Wild animals: a smaller dot in one neutral colour.
+const ANIMAL_DOT := 1.0
+const ANIMAL := Color("c8b28a")
 
 ## Set by main.gd. The minimap draws nothing until it has a game.
 var game: Node2D = null
@@ -71,10 +74,10 @@ func move_camera_to(world_point: Vector2) -> void:
 
 ## What the minimap shows right now, as world-space data:
 ## {"resources": [[pos, type]], "blocks": [[pos, team]], "units": [[pos, team]],
-## "buildings": [[Rect2, team]]}. Only standing wall blocks count, so
-## breaches show; "buildings" is each building's whole footprint.
+## "buildings": [[Rect2, team]], "animals": [pos]}. Only standing wall blocks
+## count, so breaches show; "buildings" is each building's whole footprint.
 func markers() -> Dictionary:
-	var out := {"resources": [], "blocks": [], "units": [], "buildings": []}
+	var out := {"resources": [], "blocks": [], "units": [], "buildings": [], "animals": []}
 	if game == null or not is_instance_valid(game):
 		return out
 	for node: ResourceNode in game.get_node("Resources").get_children():
@@ -88,7 +91,10 @@ func markers() -> Dictionary:
 			if building.is_block_standing(i) or not building.is_complete:
 				out["blocks"].append([building.block_centre(i), building.team])
 	for unit: Unit in game.get_node("Units").get_children():
-		out["units"].append([unit.position, unit.team])
+		if unit is Animal:
+			out["animals"].append(unit.position)
+		else:
+			out["units"].append([unit.position, unit.team])
 	return out
 
 
@@ -105,6 +111,8 @@ func _draw() -> void:
 		var rect: Rect2 = entry[0]
 		var on_map := Rect2(world_to_minimap(rect.position), (rect.size / map_px() * size).max(Vector2(3, 3)))
 		draw_rect(on_map, _team_colour(entry[1]).darkened(0.25))
+	for pos: Vector2 in marks["animals"]:
+		draw_circle(world_to_minimap(pos), ANIMAL_DOT, ANIMAL)
 	for entry: Array in marks["units"]:
 		draw_circle(world_to_minimap(entry[0]), UNIT_DOT, _team_colour(entry[1]))
 	# Clipped to the map, so it never draws outside the minimap.

@@ -119,6 +119,25 @@ Each player starts with 8 workers and 5 troops (provisional, to try the weapons)
 - Paths: see `NavGrid` under Buildings (walls and doors).
 - A group sent somewhere forms up facing the way it travelled: melee in front, ranged behind, workers at the back. Units keep their left/right order so they don't cross.
 
+## Fauna (wild animals)
+
+Realistic European wildlife, no fantasy beasts. Animals belong to nobody (`Animal.NEUTRAL`, owner 0), live round a home spot and are run by the server like any unit (`scripts/units/animal.gd`). *First version implemented.*
+
+| Animal | HP | Walk / run | Bite | Group | Temper | Carcass food |
+|--------|----|-----------|------|-------|--------|--------------|
+| Deer | 35 | 60 / 185 | - | herd of 3-5 | Shy: runs from anyone within 130 px, and from whoever hits it | 100 |
+| Boar | 70 | 55 / 150 | 10 piercing, every 1.2 s | 1-2 | Defensive: charges whoever hurts it | 150 |
+| Wolf | 50 | 70 / 165 | 9 cutting, every 1.0 s | pack of 2-3 | Predator: attacks people within 150 px while in its territory (260 px round its den); the pack joins in; under 30% hp it runs | none |
+
+- **Hunting**: right-click an animal to attack it, like an enemy unit. Bows suit deer, which outrun everything on foot. Troops never chase deer or boars on their own, but they do fight wolves (and any animal that is attacking) on sight. Workers can be ordered to attack too (3 damage).
+- **Leash**: a boar or wolf drops a chase once it or its target is more than 380 px from home, and walks back.
+- **Carcass**: a dead deer or boar leaves a carcass where it fell: a food resource workers gather like berries and take to a food gatherer. It doesn't rot: it stays until gathered.
+- **Where they live** (`scripts/game/fauna.gd`): placed once by the server at match start, point-symmetric like the map. Deer herds by woods and berries, boars in the woods, both at least 16 cells from any base; wolf packs at least 22 cells out, so towards the middle. Per half map on 128 x 72: 3 deer herds, 2 boar groups, 1 wolf pack; bigger maps get more. None on the plain test map.
+- Animals don't block building placement; one standing where a building goes is moved out. They can't pass anyone's doors.
+- Debug menu (F1): spawn a deer herd, two boars or a wolf pack at the screen centre.
+- Sprites seen from above, head up, turned to where the animal faces: `assets/sprites/units/deer|boar|wolf.png`; carcasses `assets/sprites/resources/<animal>_carcass.png`. Cut from `assets/sprites/source/fauna.png`. Minimap: small tan dots.
+- Later: animals that don't come back once hunted out vs. slow respawn; horses or hunting dogs; wolves preying on deer and on undefended sheep/livestock; pelts or hides as a resource; a "hunter" worker job that kills and gathers by itself.
+
 ## AI
 
 Two separate layers:

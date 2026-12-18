@@ -68,8 +68,8 @@ func _think() -> void:
 	var army: Array[Unit] = []
 	var enemies: Array[Unit] = []
 	for unit: Unit in get_tree().get_nodes_in_group("units"):
-		if unit.is_queued_for_deletion():
-			continue
+		if unit.is_queued_for_deletion() or unit is Animal:
+			continue  # Wild animals aren't the enemy player (troops still fight back).
 		if unit.owner_peer != peer_id:
 			enemies.append(unit)
 		elif unit is Worker:
