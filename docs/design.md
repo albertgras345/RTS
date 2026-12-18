@@ -8,7 +8,24 @@ Realistic medieval. No magic or fantasy creatures. Placeholder art is drawn in c
 
 ## Construction
 
-- Build menu at the bottom: lumber camp, quarry, mine, food gatherer, storage. **Everything is free for now.**
+- Build menu at the bottom: lumber camp, quarry, mine, food gatherer, storage. **Everything is free for now**: buildings have reference prices (`scripts/economy/prices.gd`, shown in the build button tooltips) that are only charged when the debug menu's "Free buildings" is off. The price comes out of the stock (and the storages). The AI doesn't pay yet and cancelling doesn't refund.
+
+| Building | Wood | Stone | Food | Metal |
+|----------|------|-------|------|-------|
+| Lumber camp | 50 | | | |
+| Quarry | 50 | | | |
+| Mine | 60 | 20 | | |
+| Food gatherer | 40 | | | |
+| Storage | 100 | 50 | | |
+| House | 60 | 20 | | |
+| Barracks | 120 | 80 | | 20 |
+| Stable | 120 | 40 | 50 | |
+| Church | 150 | 120 | | |
+| Forge | 80 | 60 | | 30 |
+
+## Debug menu (F1)
+
+Debug builds only (the editor); the server refuses requests otherwise. Settings are shared by the whole match (`DebugSettings`): free buildings (default on), free upgrades (none exist yet), no population cap, build/production timer scale (block building, houses, barracks, stable, carts), game speed (`Engine.time_scale` on every peer). Buttons: +100 / +1000 of each resource, finish my buildings, spawn 5 workers / 5 troops (sword, mail, shield) at the screen centre, reset settings.
 - Buildings are prefabs (a fixed shape of blocks per type) placed pick-and-place on the grid. The ghost is green if it fits: inside the map, one free cell from other buildings, no resource inside.
 - Placing creates a **blueprint**. Workers selected when you place it (or sent with right-click) build it **block by block** (0.5 s per block for one worker). Each block fills up and becomes solid when done, and anyone standing in it is moved out. The same order repairs damaged or broken blocks.
 - When a camp is finished, the workers who built it start gathering that camp's resource.

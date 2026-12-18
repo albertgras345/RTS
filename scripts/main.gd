@@ -1,6 +1,6 @@
 extends Node
 ## Entry point: main menu -> lobby (host / join / vs AI) -> match. Esc in a
-## match opens the pause menu (surrender, exit).
+## match opens the pause menu (surrender, exit); F1 the debug menu.
 ##
 ## Quick testing: pass "--host", "--join" or "--ai" (host vs computer) as user arguments
 ## (Debug > Customize Run Instances, after the "--" separator) to skip the lobby.
@@ -10,9 +10,14 @@ extends Node
 @onready var hud: CanvasLayer = $HUD
 @onready var main_menu: CanvasLayer = $MainMenu
 @onready var pause_menu: CanvasLayer = $PauseMenu
+var debug_menu: CanvasLayer = preload("res://scenes/ui/debug_menu.tscn").instantiate()
 
 
 func _ready() -> void:
+	# Added from code, not in main.tscn, to keep that file small. Same path
+	# on every peer, so its RPCs reach the server.
+	debug_menu.game = game
+	add_child(debug_menu, true)
 	main_menu.play_requested.connect(func() -> void:
 		main_menu.hide()
 		lobby.show())
