@@ -27,6 +27,7 @@ func _ready() -> void:
 	game.stock_changed.connect(hud.show_stock)
 	game.pop_changed.connect(hud.show_pop)
 	hud.build_requested.connect(game.start_placing)
+	hud.set_units_root(game.units)
 	game.worker_selected_changed.connect(hud.set_build_menu_visible)
 	Network.joined_server.connect(_on_joined)
 	Network.connection_failed.connect(func() -> void: lobby.set_status("Could not connect."))
