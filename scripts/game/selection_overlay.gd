@@ -56,18 +56,19 @@ func _draw() -> void:
 		var cell := NavGrid.CELL * Building.WALL_BLOCK
 		# Wall ring and door, so you can see the shape before placing.
 		draw_rect(_ghost.grow(-cell), Color(colour, 0.6), false, 1.0)
-		var columns := int(round(_ghost.size.x / cell))
-		var rows := int(round(_ghost.size.y / cell))
+		# Middle block of each side, counted in whole blocks from the corner.
+		var mid_x := floorf(roundf(_ghost.size.x / cell) / 2.0) * cell
+		var mid_y := floorf(roundf(_ghost.size.y / cell) / 2.0) * cell
 		var door_pos: Vector2
 		match _ghost_side:  # Building.Side
 			Building.Side.LEFT:
-				door_pos = Vector2(_ghost.position.x, _ghost.position.y + (rows / 2) * cell)
+				door_pos = Vector2(_ghost.position.x, _ghost.position.y + mid_y)
 			Building.Side.TOP:
-				door_pos = Vector2(_ghost.position.x + (columns / 2) * cell, _ghost.position.y)
+				door_pos = Vector2(_ghost.position.x + mid_x, _ghost.position.y)
 			Building.Side.RIGHT:
-				door_pos = Vector2(_ghost.end.x - cell, _ghost.position.y + (rows / 2) * cell)
+				door_pos = Vector2(_ghost.end.x - cell, _ghost.position.y + mid_y)
 			_:
-				door_pos = Vector2(_ghost.position.x + (columns / 2) * cell, _ghost.end.y - cell)
+				door_pos = Vector2(_ghost.position.x + mid_x, _ghost.end.y - cell)
 		var door := Rect2(door_pos, Vector2(cell, cell))
 		draw_rect(door, Color("7a5230", 0.8), true)
 	if _rect.size == Vector2.ZERO:

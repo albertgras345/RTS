@@ -223,6 +223,7 @@ func _add_player(peer_id: int) -> void:
 	for loadout: Array in STARTING_TROOPS:
 		_spawn_unit(UNIT_SCENE, peer_id, team, _base_spot(base, loadout[3]), loadout)
 	for i in WORKERS_PER_PLAYER:
+		@warning_ignore("integer_division")
 		_spawn_unit(WORKER_SCENE, peer_id, team, _base_spot(base, Vector2i(i - WORKERS_PER_PLAYER / 2, 1)))
 	var king := _spawn_unit(KING_SCENE, peer_id, team, _base_spot(base, KING_LOADOUT[3]), KING_LOADOUT)
 	king.tree_exiting.connect(_on_king_exiting.bind(king))
@@ -644,7 +645,7 @@ func _placement_input(event: InputEvent) -> bool:
 		var key := (event as InputEventKey).physical_keycode
 		if key == KEY_Q or key == KEY_E:
 			# Q turns the door anticlockwise, E clockwise.
-			_placing_side = wrapi(_placing_side + (1 if key == KEY_E else -1), 0, 4)
+			_placing_side = wrapi(_placing_side + (1 if key == KEY_E else -1), 0, 4) as Building.Side
 			_update_ghost()
 			return true
 	# Stone walls: press where the wall starts, drag, release to place.
@@ -680,6 +681,7 @@ func _placement_input(event: InputEvent) -> bool:
 
 func _ghost_origin() -> Vector2i:
 	var size := BuildingTypes.size_of(_placing)
+	@warning_ignore("integer_division")
 	return NavGrid.cell_of(get_global_mouse_position()) - size / 2
 
 

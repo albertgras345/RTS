@@ -556,9 +556,9 @@ func _supply_job() -> bool:
 		var need := forge.wants()
 		for cart: Cart in get_tree().get_nodes_in_group("carts"):
 			if cart != self and cart.supplying() == forge:
-				var load := cart.supply_load()
-				for type in mini(load.size(), need.size()):
-					need[type] = maxi(need[type] - load[type], 0)
+				var carried := cart.supply_load()
+				for type in mini(carried.size(), need.size()):
+					need[type] = maxi(need[type] - carried[type], 0)
 		# What the storage has of it, shared out in proportion if it is more
 		# than a load.
 		var want := PackedInt32Array()
@@ -572,6 +572,7 @@ func _supply_job() -> bool:
 		if want_total > CAPACITY:
 			var scaled_total := 0
 			for type in want.size():
+				@warning_ignore("integer_division")
 				want[type] = want[type] * CAPACITY / want_total
 				scaled_total += want[type]
 			want_total = scaled_total

@@ -166,8 +166,12 @@ func _point_of(method: StringName, args: Array) -> Variant:
 			parent = game.resources
 		&"request_pickup":
 			parent = game.piles
-	var target := parent.get_node_or_null(NodePath(String(args[0]))) as Node2D if parent else null
-	return target.position if target else null
+	if parent == null:
+		return null
+	var target := parent.get_node_or_null(NodePath(String(args[0]))) as Node2D
+	if target == null:
+		return null
+	return target.position
 
 
 ## Server only: tells the unit's owner where its queued orders go.

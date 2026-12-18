@@ -63,9 +63,9 @@ static func from_dict(data: Variant) -> KingLook:
 	var look := KingLook.new()
 	if not data is Dictionary:
 		return look
-	look.crown = _enum_value(Crown, data.get("crown"), look.crown)
-	look.metal = _enum_value(Metal, data.get("metal"), look.metal)
-	look.cape = _enum_value(Cape, data.get("cape"), look.cape)
+	look.crown = _enum_value(Crown, data.get("crown"), look.crown) as Crown
+	look.metal = _enum_value(Metal, data.get("metal"), look.metal) as Metal
+	look.cape = _enum_value(Cape, data.get("cape"), look.cape) as Cape
 	look.king_name = clean_name(data.get("name"))
 	return look
 

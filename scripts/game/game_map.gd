@@ -22,6 +22,10 @@ extends RefCounted
 ##
 ## OPEN is not offered in the lobby: flat grass with the old fixed bases,
 ## used by the headless tests that start a match.
+# Grid maths here works in whole cells: every "/" between integers is
+# meant to round down.
+@warning_ignore_start("integer_division")
+
 enum Id { RIVERLANDS, HIGHLANDS, OPEN }
 enum Terrain { GRASS, DARK_GRASS, DIRT, WATER, FORD, ROCK }
 
@@ -317,17 +321,17 @@ func _random_cell(area: Rect2i) -> Vector2i:
 
 ## Cells covered by a random walk of `steps`, `radius` cells thick.
 func _blob(start: Vector2i, steps: int, radius: int) -> Array[Vector2i]:
-	var cells: Dictionary[Vector2i, bool] = {}
+	var covered: Dictionary[Vector2i, bool] = {}
 	var cell := start
 	for _i in steps:
 		for dx in range(-radius, radius + 1):
 			for dy in range(-radius, radius + 1):
 				var c := cell + Vector2i(dx, dy)
 				if in_map(c):
-					cells[c] = true
+					covered[c] = true
 		cell = (cell + DIRS[_rng.randi_range(0, 3)]).clamp(Vector2i.ZERO, size - Vector2i.ONE)
 	var out: Array[Vector2i] = []
-	out.assign(cells.keys())
+	out.assign(covered.keys())
 	return out
 
 
