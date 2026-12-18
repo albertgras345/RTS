@@ -7,7 +7,7 @@ signal build_requested(type_id: int)
 
 ## Hotkeys for the build buttons, in BuildingTypes.LIST order (WASD moves
 ## the camera, so the bottom row is used).
-const HOTKEYS: Array[Key] = [KEY_Z, KEY_X, KEY_C, KEY_V, KEY_B, KEY_N, KEY_M, KEY_COMMA]
+const HOTKEYS: Array[Key] = [KEY_Z, KEY_X, KEY_C, KEY_V, KEY_B, KEY_N, KEY_M, KEY_COMMA, KEY_PERIOD, KEY_SLASH]
 const PANEL_COLOUR := Color("2b2118e6")
 const PANEL_BORDER := Color("6b5232")
 const BUTTON_COLOUR := Color("4a3a28")
