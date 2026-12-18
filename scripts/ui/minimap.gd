@@ -15,6 +15,9 @@ const VIEW := Color(1, 1, 1, 0.9)
 ## for stone and metal (ResourceNode.Type order).
 const RESOURCE_GREYS: Array[Color] = [Color("1c241e"), Color("9a9a9a"), Color("4c5a4e"), Color("6e6e6e")]
 const UNIT_DOT := 2.0
+## Wild animals: a smaller dot in one neutral colour.
+const ANIMAL_DOT := 1.5
+const ANIMAL := Color("c8b28a")
 
 ## Set by main.gd. The minimap draws nothing until it has a game.
 var game: Node2D = null
@@ -65,10 +68,11 @@ func move_camera_to(world_point: Vector2) -> void:
 
 
 ## What the minimap shows right now, as world-space data:
-## {"resources": [[pos, type]], "blocks": [[pos, team]], "units": [[pos, team]]}.
+## {"resources": [[pos, type]], "blocks": [[pos, team]], "units": [[pos, team]],
+## "animals": [pos]}.
 ## Only standing wall blocks count, so breaches show.
 func markers() -> Dictionary:
-	var out := {"resources": [], "blocks": [], "units": []}
+	var out := {"resources": [], "blocks": [], "units": [], "animals": []}
 	if game == null or not is_instance_valid(game):
 		return out
 	for node: ResourceNode in game.get_node("Resources").get_children():
@@ -81,7 +85,10 @@ func markers() -> Dictionary:
 			if building.is_block_standing(i) or not building.is_complete:
 				out["blocks"].append([building.block_centre(i), building.team])
 	for unit: Unit in game.get_node("Units").get_children():
-		out["units"].append([unit.position, unit.team])
+		if unit is Animal:
+			out["animals"].append(unit.position)
+		else:
+			out["units"].append([unit.position, unit.team])
 	return out
 
 
@@ -98,6 +105,9 @@ func _draw() -> void:
 	for entry: Array in marks["blocks"]:
 		var p := world_to_minimap(entry[0])
 		draw_rect(Rect2(p - cell / 2.0, cell), _team_colour(entry[1]).darkened(0.25))
+	for pos: Vector2 in marks["animals"]:
+		var p := world_to_minimap(pos)
+		draw_rect(Rect2(p - Vector2.ONE * ANIMAL_DOT, Vector2.ONE * ANIMAL_DOT * 2.0), ANIMAL)
 	for entry: Array in marks["units"]:
 		var p := world_to_minimap(entry[0])
 		draw_rect(Rect2(p - Vector2.ONE * UNIT_DOT, Vector2.ONE * UNIT_DOT * 2.0), _team_colour(entry[1]))

@@ -20,6 +20,8 @@ const WORKER_SCENE := preload("res://scenes/units/worker.tscn")
 const CART_SCENE := preload("res://scenes/units/cart.tscn")
 const HORSE_SCENE := preload("res://scenes/units/horse.tscn")
 const KING_SCENE := preload("res://scenes/units/king.tscn")
+const ANIMAL_SCENE := preload("res://scenes/units/animal.tscn")
+const CARCASS_SCENE := preload("res://scenes/economy/carcass.tscn")
 ## Each player's king: [weapon, armour, shield, cell from the base centre].
 ## If he dies his player loses.
 const KING_LOADOUT := [Equipment.Weapon.SWORD, Equipment.Armor.MAIL, Equipment.Shield.ROUND, Vector2i(0, -2)]
@@ -173,6 +175,8 @@ func start_server() -> void:
 		node.type = entry[0]
 		node.position = NavGrid.centre_of(entry[1])
 		resources.add_child(node, true)
+	for entry: Array in Fauna.plan(map, seed_value):
+		spawn_animal(entry[0], NavGrid.centre_of(entry[1]), entry[2])
 	Network.player_joined.connect(_add_player)
 	Network.player_left.connect(defeat)
 	_add_player(1)
@@ -231,6 +235,26 @@ func _spawn_unit(scene: PackedScene, peer_id: int, team: int, pos: Vector2, load
 	unit.position = pos
 	units.add_child(unit, true)
 	return unit
+
+
+## Server only: a wild animal (see Animal, Fauna). Animals of the same
+## species and `herd` graze and fight together.
+func spawn_animal(species: Animal.Species, pos: Vector2, herd: int) -> Animal:
+	var animal := Animal.create(ANIMAL_SCENE, species, pos, herd)
+	animal.tree_exiting.connect(_on_animal_exiting.bind(animal))
+	units.add_child(animal, true)
+	return animal
+
+
+## Server only: a hunted deer or boar leaves its carcass (food) behind.
+func _on_animal_exiting(animal: Animal) -> void:
+	if animal.hp > 0 or animal.food() <= 0 or not is_inside_tree():
+		return
+	var carcass: Carcass = CARCASS_SCENE.instantiate()
+	carcass.species = animal.species
+	carcass.amount = animal.food()
+	carcass.position = animal.position
+	resources.add_child.call_deferred(carcass, true)
 
 
 ## Server only. Spendable stock: only what has reached a storage counts,
@@ -557,9 +581,9 @@ func can_place(type_id: int, origin: Vector2i, peer_id := 0, size := Vector2i.ZE
 	for pile: GoodsPile in piles.get_children():
 		if world_rect.grow(GoodsPile.RADIUS).has_point(pile.position):
 			return false
-	# Other players' units block it; our own step aside once it is placed.
+	# Other players' units block it; our own (and animals) step aside once it is placed.
 	for unit: Unit in units.get_children():
-		if unit.owner_peer != peer_id and world_rect.grow(unit.radius()).has_point(unit.position):
+		if unit.owner_peer != peer_id and not unit is Animal and world_rect.grow(unit.radius()).has_point(unit.position):
 			return false
 	return true
 
@@ -1138,12 +1162,12 @@ func place_building(peer_id: int, type_id: int, origin: Vector2i, door_side := 0
 	return building
 
 
-## Server only: our units standing where a building was just placed walk
-## out of its footprint so it can be built.
+## Server only: our units (and animals) standing where a building was just
+## placed walk out of its footprint so it can be built.
 func _clear_footprint(building: Building) -> void:
 	var area := Rect2(building.position, Vector2(building.size_cells) * NavGrid.CELL)
 	for unit: Unit in units.get_children():
-		if unit.owner_peer != building.owner_peer or not area.grow(unit.radius()).has_point(unit.position):
+		if (unit.owner_peer != building.owner_peer and not unit is Animal) or not area.grow(unit.radius()).has_point(unit.position):
 			continue
 		var exit := _nearest_outside(area.grow(NavGrid.CELL), unit.position)
 		unit.command_move(exit)
