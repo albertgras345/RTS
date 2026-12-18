@@ -105,6 +105,8 @@ var map_seed := 0
 var _wall_from := NO_CELL
 ## Local: where the selected building was clicked (a keep door goes there).
 var _selected_point := Vector2.ZERO
+## Local: the left press that started this click was a double click.
+var _double_click := false
 const NO_CELL := Vector2i(-1, -1)
 ## Every peer: true once the match is over. Everything stays where it was,
 ## frozen, so players can look round the map (see _freeze).
@@ -477,10 +479,16 @@ func _unhandled_input(event: InputEvent) -> void:
 			if mb.pressed:
 				_drag_start = get_global_mouse_position()
 				_dragging = true
+				_double_click = mb.double_click
 			elif _dragging:
 				_dragging = false
 				overlay.clear()
-				_select(_drag_start, get_global_mouse_position(), mb.shift_pressed)
+				var point := get_global_mouse_position()
+				var same_kind := (_double_click or mb.ctrl_pressed) \
+						and _drag_start.distance_to(point) < DRAG_THRESHOLD
+				_double_click = false
+				if not same_kind or not _select_kind_on_screen(point, mb.shift_pressed):
+					_select(_drag_start, point, mb.shift_pressed)
 		elif mb.button_index == MOUSE_BUTTON_RIGHT and mb.pressed:
 			_order(get_global_mouse_position(), mb.shift_pressed)
 	elif event is InputEventMouseMotion and _dragging:
@@ -643,6 +651,30 @@ func _select(from: Vector2, to: Vector2, add: bool) -> void:
 	if building is StoneWall:  # Walls are selected block by block.
 		(building as StoneWall).selected_block = (building as StoneWall).block_index_at(to)
 	_set_selected_building(building)
+
+
+## Double click (or Ctrl + click) on one of our units: select every unit of
+## that kind on screen (added to the selection with Shift). False if no unit
+## of ours is under the cursor.
+func _select_kind_on_screen(point: Vector2, add: bool) -> bool:
+	var clicked: Unit = null
+	var best := CLICK_RADIUS
+	for unit: Unit in units.get_children():
+		var distance := unit.position.distance_to(point)
+		if unit.is_mine() and distance <= best:
+			clicked = unit
+			best = distance
+	if clicked == null:
+		return false
+	var view := get_canvas_transform().affine_inverse() * get_viewport_rect()
+	var same := UnitKinds.same_kind_in(units.get_children(), clicked, view)
+	for unit: Unit in units.get_children():
+		if unit in same:
+			unit.selected = true
+		elif not add and unit.is_mine():
+			unit.selected = false
+	_set_selected_building(null)
+	return true
 
 
 ## Local: [the selected building or null, where it was clicked]. The wall
