@@ -20,6 +20,8 @@ var _order_box: OptionButton
 ## Barracks: the loadout its troops fetch, one list per slot.
 var _loadout_row: HBoxContainer
 var _loadout_boxes: Array[OptionButton] = []
+## Own storage: buy another cart.
+var _cart_button: Button
 ## Church: one button per topic that can be researched next.
 var _research_row: VBoxContainer
 var _research_key := ""
@@ -77,6 +79,14 @@ func _ready() -> void:
 		_loadout_boxes.append(box)
 	_loadout_row.hide()
 	body.get_parent().add_child(_loadout_row)
+	_cart_button = Button.new()
+	_cart_button.name = "BuyCart"
+	_cart_button.focus_mode = Control.FOCUS_NONE
+	_cart_button.add_theme_font_size_override("font_size", 13)
+	_cart_button.text = "Buy cart: %s" % Prices.text(Prices.of_cart())
+	_cart_button.pressed.connect(_on_buy_cart)
+	_cart_button.hide()
+	body.get_parent().add_child(_cart_button)
 	_research_row = VBoxContainer.new()
 	_research_row.name = "ResearchRow"
 	_research_row.hide()
@@ -107,6 +117,7 @@ func _refresh() -> void:
 	_refresh_order()
 	_refresh_loadout()
 	_refresh_research()
+	_refresh_cart_button()
 	panel.show()
 
 
@@ -181,6 +192,24 @@ func _on_loadout_selected() -> void:
 	game.request_loadout.rpc_id(1, barracks.name, values[0], values[1], values[2])
 
 
+## The storage's "Buy cart" button: only for our own finished storage,
+## greyed out when broken or full of carts.
+func _refresh_cart_button() -> void:
+	var storage := _building as Storage
+	_cart_button.visible = storage != null and storage.is_complete \
+			and storage.owner_peer == multiplayer.get_unique_id()
+	if _cart_button.visible:
+		_cart_button.disabled = not storage.can_buy_cart()
+
+
+func _on_buy_cart() -> void:
+	var storage := _building as Storage
+	var game := get_tree().get_first_node_in_group("game")
+	if storage == null or game == null:
+		return
+	game.request_buy_cart.rpc_id(1, storage.name)
+
+
 func _on_order_selected(index: int) -> void:
 	var forge := _building as Forge
 	var game := get_tree().get_first_node_in_group("game")
@@ -223,6 +252,8 @@ static func describe(building: Building) -> String:
 		var storage := building as Storage
 		lines.append("Stored: %s" % goods_text(storage.stored))
 		lines.append("Cart: %s" % cart_text(storage))
+		if storage.is_complete:
+			lines.append("Carts: %d / %d" % [storage.cart_count, Storage.MAX_CARTS])
 	elif building is Producer:
 		lines.append_array(slot_lines(building as Producer))
 		if building is Barracks and (building as Barracks).has_loadout():

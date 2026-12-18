@@ -23,6 +23,12 @@ const CART_NONE := -2.0  # Not finished yet, no cart coming.
 ## Server writes it, replicated.
 @export var cart_left := CART_NONE
 
+## Most carts a storage keeps: its free one plus the ones bought.
+const MAX_CARTS := 5
+
+## Carts living here (free and bought). Server writes it, replicated.
+@export var cart_count := 0
+
 ## Server only: the timer for the next cart.
 var _cart_timer: SceneTreeTimer = null
 
@@ -39,7 +45,12 @@ func set_cart_state(state: float) -> void:
 
 
 func _process(_delta: float) -> void:
-	if _cart_timer == null or not multiplayer.is_server():
+	if not multiplayer.is_server():
+		return
+	var count := count_carts()
+	if count != cart_count:
+		cart_count = count
+	if _cart_timer == null:
 		return
 	var left := seconds_left(_cart_timer)
 	if left != cart_left:
@@ -53,6 +64,20 @@ func _ready() -> void:
 		empty.resize(ResourceNode.TYPE_NAMES.size())
 		stored = empty
 	super()
+
+
+## Server only: carts whose home this is.
+func count_carts() -> int:
+	var count := 0
+	for cart: Cart in get_tree().get_nodes_in_group("carts"):
+		if cart.home == self and cart.hp > 0 and not cart.is_queued_for_deletion():
+			count += 1
+	return count
+
+
+## True if another cart can be bought here.
+func can_buy_cart() -> bool:
+	return is_working() and cart_count < MAX_CARTS
 
 
 ## Server only.
