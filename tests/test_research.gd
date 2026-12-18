@@ -52,9 +52,9 @@ func _process(delta: float) -> bool:
 		0:
 			_check(Research.name_of(IRON) == "Iron weapons" and Research.name_of(STEEL) == "Steel weapons",
 					"topic ids moved")
-			_storage = _build(STORAGE_ID, Vector2i(30, 20)) as Storage
-			_church = _build(CHURCH_ID, Vector2i(40, 20)) as Church
-			_forge = _build(FORGE_ID, Vector2i(30, 30)) as Forge
+			_storage = _build(STORAGE_ID, Vector2i(60, 40)) as Storage
+			_church = _build(CHURCH_ID, Vector2i(80, 40)) as Church
+			_forge = _build(FORGE_ID, Vector2i(60, 60)) as Forge
 			if _storage == null or _church == null or _forge == null:
 				_check(false, "buildings should be placed")
 				return _finish()
