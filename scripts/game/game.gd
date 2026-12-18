@@ -98,6 +98,12 @@ const NO_CELL := Vector2i(-1, -1)
 
 func _ready() -> void:
 	units.child_entered_tree.connect(_on_unit_added)
+	var groups := ControlGroups.new()
+	groups.name = "ControlGroups"
+	groups.units = units
+	groups.camera = camera
+	groups.group_selected.connect(func(_group: int) -> void: _set_selected_building(null))
+	add_child(groups)
 	keeps = Keeps.new()
 	keeps.name = "Keeps"
 	keeps.buildings = buildings
