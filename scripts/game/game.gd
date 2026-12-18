@@ -89,6 +89,8 @@ var order_queue := OrderQueue.new()
 var _queued_peer := 0
 ## Finds and labels keeps (rings of stone walls), on every peer.
 var keeps: Keeps
+## Server: troops fetching their loadout from an armoury.
+var outfitter: Outfitter
 ## The map of this match (bases, terrain, resources). Every peer generates
 ## it from the id and seed the server picked (see GameMap). Null before.
 var map: GameMap = null
@@ -123,6 +125,10 @@ func _ready() -> void:
 	groups.camera = camera
 	groups.group_selected.connect(func(_group: int) -> void: _set_selected_building(null))
 	add_child(groups)
+	outfitter = Outfitter.new()
+	outfitter.name = "Outfitter"
+	outfitter.game = self
+	add_child(outfitter)
 	keeps = Keeps.new()
 	keeps.name = "Keeps"
 	keeps.buildings = buildings
@@ -288,6 +294,27 @@ func gear_tier(_peer_id: int, _track: int) -> int:
 ## Local: the highest gear tier this player may forge on `track`.
 func my_gear_tier(_track: int) -> int:
 	return Gear.BASE_TIER
+
+
+## Runs on the server. The loadout [weapon, armour, shield] (Equipment
+## values) the troops of one of the sender's barracks fetch from an
+## armoury. Troops it already made that no one has ordered go for it too.
+@rpc("any_peer", "call_local", "reliable")
+func request_loadout(building_name: String, weapon_value: int, armor_value: int, shield_value: int) -> void:
+	if not multiplayer.is_server():
+		return
+	var sender := multiplayer.get_remote_sender_id()
+	if sender == 0:
+		sender = 1
+	var barracks := buildings.get_node_or_null(NodePath(building_name)) as Barracks
+	if not is_active(sender) or barracks == null or barracks.owner_peer != sender or barracks.is_queued_for_deletion():
+		return
+	if weapon_value < 0 or weapon_value >= Equipment.WEAPON_STATS.size() \
+			or armor_value < 0 or armor_value >= Equipment.ARMOR_STATS.size() \
+			or shield_value < 0 or shield_value >= Equipment.SHIELD_STATS.size() \
+			or not Equipment.is_valid(weapon_value, armor_value, shield_value):
+		return
+	barracks.gear_loadout = PackedInt32Array([weapon_value, armor_value, shield_value])
 
 
 ## Runs on the server. What one of the sender's forges makes: a Gear item
@@ -895,6 +922,7 @@ func _owned_units(unit_names: PackedStringArray) -> Array[Unit]:
 		if unit and unit.owner_peer == sender and not unit.is_queued_for_deletion():
 			owned.append(unit)
 			_mounting.erase(unit)  # Any new order cancels a pending mount.
+			outfitter.cancel(unit)  # And a trip to the armoury.
 			if _queued_peer == 0:
 				order_queue.clear(unit)  # An order without Shift drops the queue.
 	return owned
@@ -971,6 +999,11 @@ func request_rally(building_name: String, point: Vector2) -> void:
 		return
 	var on_itself := building.footprint().has_point(NavGrid.cell_of(point))
 	building.rally_point = Vector2.INF if on_itself else point
+
+
+## Server only: see _send_to_rally.
+func send_to_rally(unit: Unit, building: Building) -> void:
+	_send_to_rally(unit, building)
 
 
 ## Server only: a unit that just came out of `building` heads to its rally
@@ -1066,7 +1099,11 @@ func _fill_slot(producer: Producer, slot: int, delay: float) -> void:
 	var spot := producer.centre() + Vector2(randf_range(-6.0, 6.0), randf_range(-6.0, 6.0))
 	var unit := _spawn_unit(producer.unit_scene, producer.owner_peer, producer.team, spot, producer.loadout_of(slot))
 	unit.set_meta("home", producer)
-	_send_to_rally(unit, producer)
+	var barracks := producer as Barracks
+	if barracks:
+		outfitter.add_fresh(unit)
+	if barracks == null or not barracks.has_loadout() or not outfitter.send(unit, barracks.wanted(), barracks):
+		_send_to_rally(unit, producer)
 	unit.tree_exiting.connect(_on_produced_unit_exiting.bind(unit, producer, slot))
 	producer.set_slot_state(slot, Producer.SLOT_ALIVE)
 
@@ -1109,6 +1146,11 @@ func request_building_order(unit_names: PackedStringArray, building_name: String
 			if building.can_be_hit(block):
 				unit.command_attack_block(building, block)
 			else:
+				unit.command_move(point)
+		elif building is Armoury and _is_troop(unit) and building.is_working():
+			# Own armoury: troops from a barracks fetch its loadout.
+			var from = unit.get_meta("home") if unit.has_meta("home") else null
+			if not (is_instance_valid(from) and from is Barracks and outfitter.send(unit, from.wanted(), null)):
 				unit.command_move(point)
 		elif unit is Worker:
 			var worker := unit as Worker

@@ -17,6 +17,9 @@ var _building: Building = null
 ## Forge: what to make (first entry Auto, then every Gear item).
 var _order_row: HBoxContainer
 var _order_box: OptionButton
+## Barracks: the loadout its troops fetch, one list per slot.
+var _loadout_row: HBoxContainer
+var _loadout_boxes: Array[OptionButton] = []
 
 
 func _ready() -> void:
@@ -53,6 +56,24 @@ func _ready() -> void:
 	_order_row.add_child(_order_box)
 	_order_row.hide()
 	body.get_parent().add_child(_order_row)
+	_loadout_row = HBoxContainer.new()
+	_loadout_row.name = "LoadoutRow"
+	var gear_label := Label.new()
+	gear_label.text = "Gear:"
+	gear_label.add_theme_color_override("font_color", TEXT_COLOUR)
+	gear_label.add_theme_font_size_override("font_size", 13)
+	_loadout_row.add_child(gear_label)
+	for names: Array[String] in [Equipment.WEAPON_NAMES, Equipment.ARMOR_NAMES, Equipment.SHIELD_NAMES]:
+		var box := OptionButton.new()
+		box.focus_mode = Control.FOCUS_NONE
+		box.add_theme_font_size_override("font_size", 13)
+		for value in names.size():
+			box.add_item(names[value], value)
+		box.item_selected.connect(_on_loadout_selected.unbind(1))
+		_loadout_row.add_child(box)
+		_loadout_boxes.append(box)
+	_loadout_row.hide()
+	body.get_parent().add_child(_loadout_row)
 	panel.hide()
 
 
@@ -77,6 +98,7 @@ func _refresh() -> void:
 		title.queue_redraw()
 	body.text = describe(_building)
 	_refresh_order()
+	_refresh_loadout()
 	panel.show()
 
 
@@ -93,6 +115,33 @@ func _refresh_order() -> void:
 	var index := _order_box.get_item_index(forge.order + 1)
 	if _order_box.selected != index:
 		_order_box.select(index)
+
+
+## The barracks' loadout lists: only for our own barracks.
+func _refresh_loadout() -> void:
+	var barracks := _building as Barracks
+	_loadout_row.visible = barracks != null
+	if barracks == null:
+		return
+	for slot in _loadout_boxes.size():
+		var box := _loadout_boxes[slot]
+		if not box.get_popup().visible and box.selected != barracks.gear_loadout[slot]:
+			box.select(barracks.gear_loadout[slot])
+
+
+func _on_loadout_selected() -> void:
+	var barracks := _building as Barracks
+	var game := get_tree().get_first_node_in_group("game")
+	if barracks == null or game == null:
+		return
+	var values := [_loadout_boxes[0].selected, _loadout_boxes[1].selected, _loadout_boxes[2].selected]
+	# A two-handed weapon drops the shield (and a shield, a two-handed weapon).
+	if not Equipment.is_valid(values[0], values[1], values[2]):
+		if values[2] != barracks.gear_loadout[2]:  # The shield was picked last.
+			values[0] = Equipment.Weapon.NONE
+		else:
+			values[2] = Equipment.Shield.NONE
+	game.request_loadout.rpc_id(1, barracks.name, values[0], values[1], values[2])
 
 
 func _on_order_selected(index: int) -> void:
@@ -139,6 +188,8 @@ static func describe(building: Building) -> String:
 		lines.append("Cart: %s" % cart_text(storage))
 	elif building is Producer:
 		lines.append_array(slot_lines(building as Producer))
+		if building is Barracks and (building as Barracks).has_loadout():
+			lines.append("New troops fetch their gear from an armoury")
 	elif building is Forge:
 		lines.append_array(forge_lines(building as Forge))
 	elif building is Armoury:
