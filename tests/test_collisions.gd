@@ -101,6 +101,7 @@ func _initialize() -> void:
 		_d_attackers.append(attacker)
 
 	for i in 100:
+		@warning_ignore("integer_division")
 		_e_crowd.append(_spawn(1, Vector2(1350 + (i % 10) * 30, 700 + (i / 10) * 30), W.NONE, A.NONE))
 
 

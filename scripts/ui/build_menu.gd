@@ -29,7 +29,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 
 func _make_button(id: int) -> Button:
 	var entry: Dictionary = BuildingTypes.LIST[id]
-	var size: Vector2i = entry["size"]
+	var footprint: Vector2i = entry["size"]
 	var button := Button.new()
 	button.name = "Build%d" % id
 	button.focus_mode = Control.FOCUS_NONE
@@ -39,7 +39,7 @@ func _make_button(id: int) -> Button:
 	button.icon = Sprites.texture(emblem if emblem != "" else "icons/build")
 	button.add_theme_constant_override("icon_max_width", 24)
 	button.alignment = HORIZONTAL_ALIGNMENT_LEFT
-	button.tooltip_text = "%s (%dx%d)  [%s]\nCost: %s" % [entry["name"], size.x, size.y,
+	button.tooltip_text = "%s (%dx%d)  [%s]\nCost: %s" % [entry["name"], footprint.x, footprint.y,
 		hotkey_name(id), Prices.text(Prices.of_building(id))]
 	button.add_theme_font_size_override("font_size", 13)
 	for state in ["font_color", "font_hover_color", "font_pressed_color"]:

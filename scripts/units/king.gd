@@ -31,12 +31,12 @@ func max_hp() -> int:
 	return KING_HP
 
 
-## Server only: dress the king as `look` says.
-func apply_look(look: KingLook) -> void:
-	crown = look.crown
-	crown_metal = look.metal
-	cape = look.cape
-	king_name = look.king_name
+## Server only: dress the king as `new_look` says.
+func apply_look(new_look: KingLook) -> void:
+	crown = new_look.crown
+	crown_metal = new_look.metal
+	cape = new_look.cape
+	king_name = new_look.king_name
 
 
 func look() -> KingLook:

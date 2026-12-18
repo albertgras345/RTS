@@ -63,13 +63,15 @@ static func snap(cell: Vector2i) -> Vector2i:
 ## the longer axis, one block thick, 1..MAX_BLOCKS blocks long, on the
 ## block grid.
 static func drag_rect(from: Vector2i, to: Vector2i) -> Rect2i:
+	@warning_ignore("integer_division")
 	var a := snap(from) / BLOCK
+	@warning_ignore("integer_division")
 	var b := snap(to) / BLOCK
 	var d := b - a
 	if absi(d.x) >= absi(d.y):
-		var count := mini(absi(d.x) + 1, MAX_BLOCKS)
-		var x := a.x if d.x >= 0 else a.x - count + 1
-		return Rect2i(Vector2i(x, a.y) * BLOCK, Vector2i(count, 1) * BLOCK)
+		var across := mini(absi(d.x) + 1, MAX_BLOCKS)
+		var x := a.x if d.x >= 0 else a.x - across + 1
+		return Rect2i(Vector2i(x, a.y) * BLOCK, Vector2i(across, 1) * BLOCK)
 	var count := mini(absi(d.y) + 1, MAX_BLOCKS)
 	var y := a.y if d.y >= 0 else a.y - count + 1
 	return Rect2i(Vector2i(a.x, y) * BLOCK, Vector2i(1, count) * BLOCK)
@@ -113,11 +115,13 @@ func is_horizontal() -> bool:
 
 ## Number of blocks.
 func block_count() -> int:
+	@warning_ignore("integer_division")
 	return maxi(size_cells.x, size_cells.y) / BLOCK
 
 
 ## The block that cell index `index` belongs to.
 func block_of(index: int) -> int:
+	@warning_ignore("integer_division")
 	return index / CELLS_PER_BLOCK
 
 
@@ -138,6 +142,7 @@ func block_rect(block: int) -> Rect2:
 ## Block under `point` (clamped to the wall).
 func block_index_at(point: Vector2) -> int:
 	var offset := NavGrid.cell_of(point) - origin_cell()
+	@warning_ignore("integer_division")
 	return clampi((offset.x if is_horizontal() else offset.y) / BLOCK, 0, block_count() - 1)
 
 
