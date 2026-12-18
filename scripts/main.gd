@@ -5,6 +5,8 @@ extends Node
 ## Quick testing: pass "--host", "--join" or "--ai" (host vs computer) as user arguments
 ## (Debug > Customize Run Instances, after the "--" separator) to skip the lobby.
 
+const MINIMAP_SCENE := preload("res://scenes/ui/minimap.tscn")
+
 @onready var game: Node2D = $Game
 @onready var lobby: CanvasLayer = $Lobby
 @onready var hud: CanvasLayer = $HUD
@@ -32,6 +34,10 @@ func _ready() -> void:
 	game.stock_changed.connect(hud.show_stock)
 	game.pop_changed.connect(hud.show_pop)
 	hud.build_requested.connect(game.start_placing)
+	# Lives on the HUD layer so it shows and hides with the HUD.
+	var minimap: Minimap = MINIMAP_SCENE.instantiate()
+	minimap.game = game
+	hud.add_child(minimap)
 	game.worker_selected_changed.connect(hud.set_build_menu_visible)
 	var wall_menu := WallMenu.new()
 	wall_menu.name = "WallMenu"
