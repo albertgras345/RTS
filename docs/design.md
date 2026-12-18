@@ -27,7 +27,7 @@ Realistic medieval. No magic or fantasy creatures. Placeholder art is drawn in c
 
 ## Debug menu (F1)
 
-Debug builds only (the editor); the server refuses requests otherwise. Settings are shared by the whole match (`DebugSettings`): free buildings (default on), free upgrades (none exist yet), no population cap, build/production timer scale (block building, houses, barracks, stable, carts), game speed (`Engine.time_scale` on every peer). Buttons: +100 / +1000 of each resource, finish my buildings, spawn 5 workers / 5 troops (sword, mail, shield) at the screen centre, reset settings.
+Debug builds only (the editor); the server refuses requests otherwise. Settings are shared by the whole match (`DebugSettings`): free buildings (default on), free upgrades (church research), no population cap, build/production timer scale (block building, houses, barracks, stable, carts), game speed (`Engine.time_scale` on every peer). Buttons: +100 / +1000 of each resource, finish my buildings, spawn 5 workers / 5 troops (sword, mail, shield) at the screen centre, reset settings.
 - Buildings are prefabs (a fixed shape of blocks per type) placed pick-and-place on the grid. The ghost is green if it fits: inside the map, one free cell from other buildings, no resource inside.
 - Placing creates a **blueprint**. Workers selected when you place it (or sent with right-click) build it **block by block** (0.5 s per block for one worker). Each block fills up and becomes solid when done, and anyone standing in it is moved out. The same order repairs damaged or broken blocks.
 - When a camp is finished, the workers who built it start gathering that camp's resource.
@@ -84,6 +84,15 @@ Buildings are **walled enclosures**, not solid blocks: a rectangle of wall block
 Food stands in for cloth and leather for now. Times follow the debug timer scale.
 
 **Troops fetch their gear.** Barracks troops still come out with nothing. Each barracks has a **Gear** setting in its info panel: weapon, armour, shield (a two-handed weapon and a shield can't go together). With one set, each new troop first walks into the nearest own armoury that has some of it, takes every piece it lacks that is there, hands back what that replaces, and then goes to the rally point. Troops that didn't get everything go back by themselves once an armoury has the rest, as long as their player hasn't given them an order. Right-clicking your armoury with barracks troops selected sends them for their barracks' gear too.
+
+**Research (church).** *Implemented.* Gear tiers come in two tracks: weapons, and armour (shields go with armour). Tier 1 (axe, spear, bow, gambeson, hardened leather) can be forged from the start; the church unlocks the rest, one topic at a time, from its info panel. Only the next tier of a track is offered. A topic is paid when it starts (unless "Free upgrades" is on in the debug menu, the default for now), pauses while the church is broken and is lost with the church. Two churches can research the two tracks at once.
+
+| Topic | Unlocks | Wood | Food | Metal | Time |
+|-------|---------|------|------|-------|------|
+| Iron weapons | weapons tier 2 (sword, mace, crossbow) | 50 | 100 | 60 | 40 s |
+| Steel weapons | weapons tier 3 (halberd) | 100 | 200 | 150 | 70 s |
+| Mail and shields | armour tier 2 (mail, scale, lamellar, round shield) | 50 | 100 | 80 | 40 s |
+| Plate armour | armour tier 3 (brigandine, half plate, full plate) | 100 | 200 | 200 | 70 s |
 
 Carried goods are lost if a worker is given a different resource type. The HUD only counts what is in storage, never what sits in camps.
 
