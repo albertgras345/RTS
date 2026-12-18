@@ -46,10 +46,11 @@ Buildings are **walled enclosures**, not solid blocks: a rectangle of wall block
 
 ## Stone walls and keeps
 
-- **Stone wall** (build menu): press where it starts and drag; it runs straight along the longer axis, 2 cells thick, 2 to 24 long. Blocks have 600 hp (building walls: 300). Workers build each 2-cell cross-section as one, from whichever side they stand on.
+- **Stone wall** (build menu): press where it starts and drag; it runs straight along the longer axis, made of **2 x 2 blocks** (1 to 12 blocks long). Walls snap to a 2-cell block grid so the blocks of walls that meet line up. Each block is one piece with 1200 hp (building walls: 300 per cell): its 4 cells rise together when built (so the last block of a ring can be finished from outside), take every hit together and fall together.
+- **Selected block by block**: clicking a wall selects the block under the cursor. The wall menu shows that block; C (unfinished) or holding Delete removes only that block, and what is left on either side becomes a wall of its own.
 - Your stone walls may touch each other (other buildings still need a free cell). A drag that starts or ends on one of your walls is shortened to join it.
-- **Keep**: when your finished stone walls close an area (at least 4 cells inside), it becomes a keep, labelled "Keep". Any building can be built inside. It stays a keep while breached; removing a wall opens it.
-- **Keep door**: click a wall of a keep, then "Door" in the menu at the bottom. The 2 cross-sections around where you clicked become a door (2 cells wide, so troops get through quickly): your units pass, enemies must break it. Door blocks have 300 hp. A wall can have several doors.
+- **Keep**: when your finished stone walls close an area (at least 4 cells inside), it becomes a keep, labelled "Keep", with a floor (placeholder: a plain muted colour picked from where the keep is, the same on every peer). Any building can be built inside. It stays a keep while breached; removing a wall or a block opens it.
+- **Keep door**: click a block of a keep wall, then "Door" in the menu at the bottom. That whole 2 x 2 block becomes a door, drawn as the regular building door scaled up: your units pass, enemies must break it. A door block has 600 hp. A wall can have several doors.
 
 ## Economy (logistics chain)
 
