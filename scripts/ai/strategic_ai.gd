@@ -170,6 +170,7 @@ func _place(type_id: int) -> Building:
 		if node == null:
 			return null
 		centre = NavGrid.cell_of(node.position)
+	@warning_ignore("integer_division")
 	var half := BuildingTypes.size_of(type_id) / 2
 	for ring in SEARCH_CELLS + 1:
 		for dx in range(-ring, ring + 1):

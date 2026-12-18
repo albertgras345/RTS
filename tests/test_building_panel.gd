@@ -113,6 +113,7 @@ func _process(delta: float) -> bool:
 			_check(text.contains("Takes: Wood") and text.contains("Stored: Wood 12"), "camp goods: " + text)
 			_check(BuildingPanel.title_of(_camp) == "Lumber camp", "camp title")
 			_check(BuildingPanel.describe(_storage).contains("Stored: nothing"), "empty storage")
+			@warning_ignore("integer_division")
 			for i in _camp.blocks().size() / 2:
 				_camp.damage_block(i, 10000)
 			_check(BuildingPanel.describe(_camp).contains("Broken"), "broken camp")
