@@ -344,7 +344,11 @@ func _draw() -> void:
 	var cell := NavGrid.CELL
 	var team_colour := Unit.TEAM_COLOURS[team % Unit.TEAM_COLOURS.size()]
 	var inner := Rect2(Vector2.ONE * cell, Vector2(size_cells - Vector2i(2, 2)) * cell)
-	draw_rect(inner, Color(0.45, 0.38, 0.28, 0.35 if is_complete else 0.15))
+	var floor_tint := Color(1, 1, 1, 0.45 if is_complete else 0.15)
+	for x in range(1, size_cells.x - 1):
+		for y in range(1, size_cells.y - 1):
+			Sprites.draw_in_rect(self, "tiles/wood_floor", Rect2(Vector2(x, y) * cell, Vector2(cell, cell)),
+					Color.WHITE, floor_tint)
 	var o := origin_cell()
 	for i in _blocks.size():
 		var rect := Rect2(Vector2(_blocks[i] - o) * cell, Vector2(cell, cell))
@@ -366,11 +370,8 @@ func _draw() -> void:
 				draw_rect(Rect2(rect.position + Vector2(1, rect.size.y - fill), Vector2(rect.size.x - 2, fill)),
 						Color(colour, 0.7))
 			continue
-		draw_rect(rect.grow(-1), colour)
-		draw_rect(rect.grow(-1), team_colour.darkened(0.2), false, 2.0)
-		if door:
-			var along := Vector2(0, 8) if door_side == Side.BOTTOM or door_side == Side.TOP else Vector2(8, 0)
-			draw_line(rect.get_center() - along, rect.get_center() + along, Color("4f361f"), 2.0)
+		Sprites.draw_in_rect(self, "tiles/wood_door" if door else "tiles/wood_wall", rect)
+		draw_rect(rect, Color(team_colour, 0.6), false, 1.0)
 		if hp < max_hp:
 			var ratio := float(hp) / max_hp
 			draw_rect(Rect2(rect.position + Vector2(2, -5), Vector2((cell - 4) * ratio, 3)),
@@ -382,10 +383,11 @@ func _draw() -> void:
 		_draw_rally()
 	if demolish_progress > 0.0:
 		draw_rect(Rect2(whole.position + Vector2(0, -10), Vector2(whole.size.x * demolish_progress, 5)), Color("e0604f"))
+		Sprites.draw_fitted(self, "icons/demolish", Rect2(whole.position + Vector2(-16, -14), Vector2(12, 12)))
 
 
-## Placeholder art until sprites: just the building's name (and what it
-## holds) written in the middle.
+## The building's emblem in the middle, with its name (and what it holds)
+## written under it.
 func _draw_label(inner: Rect2) -> void:
 	var font := ThemeDB.fallback_font
 	var text := label()
@@ -395,21 +397,29 @@ func _draw_label(inner: Rect2) -> void:
 	var size := 13
 	var height := font.get_height(size)
 	var y := inner.get_center().y - height * lines.size() / 2.0 + font.get_ascent(size)
+	var emblem := Sprites.emblem_of(lines[0])
+	if emblem != "":
+		var side := minf(40.0, minf(inner.size.x, inner.size.y) - height * lines.size())
+		if side >= 16.0:
+			y += side / 2.0
+			var box := Rect2(inner.get_center() - Vector2(side / 2.0, side / 2.0 + height * lines.size() / 2.0),
+					Vector2(side, side))
+			Sprites.draw_fitted(self, emblem, box, Color.WHITE, Color(1, 1, 1, 1.0 if is_complete else 0.5))
 	for line in lines:
 		draw_string(font, Vector2(inner.position.x, y), line, HORIZONTAL_ALIGNMENT_CENTER,
 				inner.size.x, size, Color.WHITE if is_complete else Color(1, 1, 1, 0.5))
 		y += height
 
 
-## Placeholder art: a line from the centre to the rally point, a small box
-## and the word "Rally". Only while selected, so only its owner sees it.
+## A line from the centre to the rally point, and a team flag there. Only
+## while selected, so only its owner sees it.
 func _draw_rally() -> void:
 	if not can_rally() or rally_point == Vector2.INF:
 		return
 	var target := to_local(rally_point)
 	draw_line(to_local(centre()), target, Color(1, 1, 1, 0.6), 1.0)
-	draw_rect(Rect2(target - Vector2(4, 4), Vector2(8, 8)), Color.WHITE, false, 1.0)
-	draw_string(ThemeDB.fallback_font, target + Vector2(7, 4), "Rally", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color.WHITE)
+	var team_colour := Unit.TEAM_COLOURS[team % Unit.TEAM_COLOURS.size()]
+	Sprites.draw_fitted(self, "icons/rally", Rect2(target + Vector2(-4, -22), Vector2(22, 22)), team_colour)
 
 
 ## Whether a right click with this building selected sets its rally point

@@ -52,10 +52,9 @@ func take(type: ResourceNode.Type, amount: int) -> int:
 	return taken
 
 
-## Placeholder art until sprites: a plain box with what it holds written.
+## The pile sprite, with what it holds written above.
 func _draw() -> void:
-	draw_rect(Rect2(-Vector2.ONE * RADIUS, Vector2.ONE * RADIUS * 2.0), Color(0.3, 0.25, 0.2), true)
-	draw_rect(Rect2(-Vector2.ONE * RADIUS, Vector2.ONE * RADIUS * 2.0), Color.WHITE, false, 1.0)
+	Sprites.draw_fitted(self, "resources/goods_pile", Rect2(-Vector2.ONE * RADIUS, Vector2.ONE * RADIUS * 2.0))
 	var font := ThemeDB.fallback_font
 	var y := -RADIUS - 4.0
 	for type in stored.size():

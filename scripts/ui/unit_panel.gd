@@ -1,5 +1,5 @@
 extends PanelContainer
-## Bottom-left panel for the selected units: a portrait (placeholder box)
+## Bottom-left panel for the selected units: a portrait
 ## with the unit's name below it, a stats popup while the mouse is over the
 ## portrait, the equipment of a single selected troop, and the build menu
 ## while one of our workers is selected.
@@ -39,7 +39,11 @@ func _ready() -> void:
 	stats_popup.add_theme_stylebox_override("panel", UiStyle.panel_style())
 	portrait.add_theme_stylebox_override("panel", UiStyle.block_style())
 	for slot: Label in [weapon_slot, armor_slot, shield_slot]:
-		slot.add_theme_stylebox_override("normal", UiStyle.block_style())
+		var style := UiStyle.block_style()
+		style.content_margin_left = 30.0
+		slot.add_theme_stylebox_override("normal", style)
+		slot.draw.connect(_draw_slot_icon.bind(slot))
+	portrait.draw.connect(_draw_portrait)
 	build_menu.build_requested.connect(build_requested.emit)
 	portrait.mouse_entered.connect(_show_stats)
 	portrait.mouse_exited.connect(stats_popup.hide)
@@ -96,8 +100,34 @@ func refresh() -> void:
 		armor_slot.text = "Armour: %s" % Equipment.ARMOR_NAMES[_shown.armor]
 		shield_slot.text = "Shield: %s" % (Equipment.SHIELD_NAMES[_shown.shield]
 				if _shown.shield != Equipment.Shield.NONE else "none")
+	portrait.queue_redraw()
+	for slot: Label in [weapon_slot, armor_slot, shield_slot]:
+		slot.queue_redraw()
 	if stats_popup.visible:
 		_show_stats()
+
+
+func _draw_portrait() -> void:
+	if _shown == null or not is_instance_valid(_shown):
+		return
+	var colour := Unit.TEAM_COLOURS[_shown.team % Unit.TEAM_COLOURS.size()]
+	Sprites.draw_fitted(portrait, Sprites.portrait_of(_shown), Rect2(Vector2(4, 4), portrait.size - Vector2(8, 8)), colour)
+
+
+## The icon left of an equipment slot (nothing when the slot is empty).
+func _draw_slot_icon(slot: Label) -> void:
+	if _shown == null or not is_instance_valid(_shown):
+		return
+	var path := ""
+	var colour := Unit.TEAM_COLOURS[_shown.team % Unit.TEAM_COLOURS.size()]
+	if slot == weapon_slot:
+		path = Sprites.weapon_icon(_shown.weapon)
+	elif slot == armor_slot and _shown.armor != Equipment.Armor.NONE:
+		path = "icons/armour"
+	elif slot == shield_slot and _shown.shield != Equipment.Shield.NONE:
+		path = "icons/shield"
+	if path != "":
+		Sprites.draw_fitted(slot, path, Rect2(Vector2(5, (slot.size.y - 20.0) / 2.0), Vector2(20, 20)), colour)
 
 
 ## Our selected units, in tree order.

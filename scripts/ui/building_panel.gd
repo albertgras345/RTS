@@ -25,6 +25,12 @@ func _ready() -> void:
 	style.set_content_margin_all(8)
 	panel.add_theme_stylebox_override("panel", style)
 	title.add_theme_color_override("font_color", TEXT_COLOUR)
+	# The emblem sits left of the name.
+	var title_style := StyleBoxEmpty.new()
+	title_style.content_margin_left = 30.0
+	title.add_theme_stylebox_override("normal", title_style)
+	title.custom_minimum_size.y = 26.0
+	title.draw.connect(_draw_emblem)
 	body.add_theme_color_override("font_color", TEXT_COLOUR)
 	panel.hide()
 
@@ -45,9 +51,19 @@ func _refresh() -> void:
 		_building = null
 		panel.hide()
 		return
-	title.text = title_of(_building)
+	if title.text != title_of(_building):
+		title.text = title_of(_building)
+		title.queue_redraw()
 	body.text = describe(_building)
 	panel.show()
+
+
+func _draw_emblem() -> void:
+	if _building == null:
+		return
+	var emblem := Sprites.emblem_of(title.text)
+	if emblem != "":
+		Sprites.draw_fitted(title, emblem, Rect2(Vector2.ZERO, Vector2(24, 24)))
 
 
 ## The building's name, without the amounts its label adds.

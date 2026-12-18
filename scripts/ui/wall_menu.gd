@@ -2,7 +2,7 @@ class_name WallMenu
 extends CanvasLayer
 ## Small panel at the bottom of the screen while one of our stone walls is
 ## selected: its state and a "Door" button that adds a keep door where the
-## wall was clicked. Plain text and buttons, no art.
+## wall was clicked.
 
 signal door_requested
 
@@ -30,6 +30,8 @@ func _ready() -> void:
 	box.add_child(_info)
 	_door = Button.new()
 	_door.text = "Door"
+	_door.icon = Sprites.texture("icons/door")
+	_door.add_theme_constant_override("icon_max_width", 20)
 	_door.focus_mode = Control.FOCUS_NONE
 	_door.tooltip_text = "Turn this stretch of the keep wall into a door your units can use."
 	_door.pressed.connect(func() -> void: door_requested.emit())

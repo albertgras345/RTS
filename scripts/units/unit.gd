@@ -475,10 +475,13 @@ func _show_attack(target_position: Vector2) -> void:
 func _draw() -> void:
 	var colour := TEAM_COLOURS[team % TEAM_COLOURS.size()]
 	var r := radius()
-	if mounted:  # Placeholder until sprites: a ring for the horse.
-		draw_arc(Vector2.ZERO, r + 4.0, 0.0, TAU, 24, Color.BLACK, 3.0)
-	draw_circle(Vector2.ZERO, r, colour)
-	draw_arc(Vector2.ZERO, r, 0.0, TAU, 24, colour.darkened(0.5), 2.0)
+	# A team-coloured spot on the ground, then the sprite (horses turn to
+	# `facing`; people stay upright).
+	draw_circle(Vector2.ZERO, r, Color(colour, 0.35))
+	draw_arc(Vector2.ZERO, r, 0.0, TAU, 24, Color(colour, 0.8), 1.5)
+	var path := Sprites.unit_sprite(self)
+	var angle := facing + Sprites.FACING_OFFSET if Sprites.turns_with_facing(path) else 0.0
+	Sprites.draw_centred(self, path, Vector2.ZERO, angle, colour)
 	if selected:
 		draw_arc(Vector2.ZERO, r + 5.0, 0.0, TAU, 32, Color.WHITE, 2.0)
 	_draw_extra()
@@ -488,48 +491,17 @@ func _draw() -> void:
 		_draw_attack(to_local(_flash_to), 1.0 - _flash_time / attack_visual_time())
 
 
-## Draws the equipment on top of the body. Worker and Cart override it.
-## Placeholder art, turned to `facing`: +x is ahead, +y the right hand.
+## Draws what the sprite doesn't show. Worker and Horse override it. The
+## sprite already shows the weapon class; a shield is a small icon on the
+## left arm, and armour a ring in its colour (thicker each tier).
 func _draw_extra() -> void:
 	var r := radius()
 	if armor != Equipment.Armor.NONE:
-		# A ring in the armour's colour, thicker each tier.
-		var width := 1.5 + Equipment.tier(armor) * 1.5
-		draw_arc(Vector2.ZERO, r * 0.6, 0.0, TAU, 20, Equipment.armor_colour(armor), width)
-	draw_set_transform(Vector2.ZERO, facing)
-	var wood := Color("8a5a2b")
-	var steel := Color("d8dce0")
-	var hand := Vector2(0.0, r * 0.6)
-	match weapon:
-		Equipment.Weapon.AXE:
-			draw_line(hand, hand + Vector2(r * 1.3, 0.0), wood, 2.0)
-			draw_rect(Rect2(hand + Vector2(r * 1.0, -r * 0.5), Vector2(r * 0.35, r * 0.65)), steel)
-		Equipment.Weapon.SPEAR:
-			draw_line(hand - Vector2(r * 0.5, 0.0), hand + Vector2(r * 1.7, 0.0), wood, 2.0)
-			draw_circle(hand + Vector2(r * 1.7, 0.0), 2.0, steel)
-		Equipment.Weapon.BOW:
-			var centre := Vector2(r * 0.15, 0)
-			draw_arc(centre, r * 0.75, -PI / 2.6, PI / 2.6, 10, Color("5b3a1e"), 2.0)
-			var tip := centre + Vector2.from_angle(PI / 2.6) * r * 0.75
-			draw_line(tip, Vector2(tip.x, -tip.y), Color("f2e6c9"), 1.0)
-		Equipment.Weapon.SWORD:
-			draw_line(hand + Vector2(r * 0.2, 0.0), hand + Vector2(r * 1.4, 0.0), steel, 2.0)
-			draw_line(hand + Vector2(r * 0.35, -r * 0.25), hand + Vector2(r * 0.35, r * 0.25), wood, 2.0)
-		Equipment.Weapon.MACE:
-			draw_line(hand + Vector2(r * 0.2, 0.0), hand + Vector2(r * 1.0, 0.0), wood, 2.0)
-			draw_circle(hand + Vector2(r * 1.15, 0.0), r * 0.28, Color("6b6f75"))
-		Equipment.Weapon.CROSSBOW:
-			draw_line(Vector2.ZERO, Vector2(r * 1.3, 0.0), wood, 3.0)
-			draw_line(Vector2(r * 1.1, -r * 0.7), Vector2(r * 1.1, r * 0.7), steel, 2.0)
-		Equipment.Weapon.HALBERD:
-			draw_line(hand - Vector2(r * 0.5, 0.0), hand + Vector2(r * 1.8, 0.0), wood, 2.0)
-			draw_rect(Rect2(hand + Vector2(r * 1.3, -r * 0.55), Vector2(r * 0.3, r * 0.55)), steel)
-			draw_circle(hand + Vector2(r * 1.8, 0.0), 2.0, steel)
-	if shield == Equipment.Shield.ROUND:
-		var at := Vector2(r * 0.55, -r * 0.65)  # Left arm, held ahead.
-		draw_circle(at, r * 0.45, wood)
-		draw_arc(at, r * 0.45, 0.0, TAU, 12, Color("4f361f"), 1.5)
-	draw_set_transform(Vector2.ZERO, 0.0)
+		var width := 0.5 + Equipment.tier(armor) * 0.75
+		draw_arc(Vector2.ZERO, r + 1.5, 0.0, TAU, 24, Equipment.armor_colour(armor), width)
+	if shield != Equipment.Shield.NONE:
+		var at := Vector2(r * 0.55, -r * 0.65).rotated(facing)
+		Sprites.draw_centred(self, "icons/shield", at, 0.0, TEAM_COLOURS[team % TEAM_COLOURS.size()], 0.3)
 
 
 ## Draws the attack towards `to` (local coordinates). `progress` goes from 0
