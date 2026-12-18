@@ -12,6 +12,8 @@ var _foot: Unit
 var _rider: Unit
 var _enemy: Unit
 var _frames := 0
+## Well inside the map: NavGrid.clamp_to_map keeps units off the edges.
+const ORIGIN := Vector2(800, 800)
 var _foot_start := Vector2.ZERO
 var _rider_start := Vector2.ZERO
 var _foot_moved_while_rooted := false
@@ -21,10 +23,10 @@ var _foot_left := false
 func _initialize() -> void:
 	_world = Node2D.new()
 	root.add_child(_world)
-	_enemy = _spawn(2, 1, Vector2(30, 0), false)
+	_enemy = _spawn(2, 1, ORIGIN + Vector2(30, 0), false)
 	_enemy.hp = 10000
-	_foot = _spawn(1, 0, Vector2(0, 0), false)
-	_rider = _spawn(1, 0, Vector2(0, 20), true)
+	_foot = _spawn(1, 0, ORIGIN, false)
+	_rider = _spawn(1, 0, ORIGIN + Vector2(0, 20), true)
 	_enemy.set_physics_process(false)
 
 
@@ -52,8 +54,8 @@ func _physics_process(_delta: float) -> bool:
 		_check(not _rider.is_rooted(), "mounted troop should never be rooted")
 		_foot_start = _foot.position
 		_rider_start = _rider.position
-		_foot.command_move(Vector2(-400, 0))
-		_rider.command_move(Vector2(-400, 20))
+		_foot.command_move(ORIGIN + Vector2(-400, 0))
+		_rider.command_move(ORIGIN + Vector2(-400, 20))
 		return false
 	if _foot.is_rooted() and _foot.position.distance_to(_foot_start) > 0.5:
 		_foot_moved_while_rooted = true
