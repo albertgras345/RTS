@@ -5,8 +5,9 @@ extends SceneTree
 ## apart so they can't see each other:
 ## A: a lone troop picks the badly wounded enemy over a slightly closer healthy one.
 ## B: ordered to attack the healthy one, it sticks to that order.
-## C: a bowman backs away from a swordsman while reloading, and comes out
-##    ahead (less of its hp lost when the test ends).
+## C: a bowman backs away from a swordsman while reloading, but stands still
+##    while it shoots (Unit.ATTACK_ROOT_TIME). Before troops on foot stopped
+##    to attack, the kiting bowman also came out ahead; now it doesn't have to.
 ## D: four swordsmen ordered onto one enemy spread round it instead of piling up.
 
 const UNIT_SCENE := preload("res://scenes/units/unit.tscn")
@@ -14,10 +15,12 @@ const W := Equipment.Weapon
 const A := Equipment.Armor
 const S := Equipment.Shield
 const MAX_TIME := 12.0
-const ORIGIN_A := Vector2(0, 0)
-const ORIGIN_B := Vector2(5000, 0)
-const ORIGIN_C := Vector2(0, 5000)
-const ORIGIN_D := Vector2(5000, 5000)
+## Inside the default map (NavGrid.map_size, 3072 x 1728 px): units can't
+## leave it. C gets a row of its own: the bowman backs away towards -x.
+const ORIGIN_A := Vector2(600, 400)
+const ORIGIN_B := Vector2(2400, 400)
+const ORIGIN_C := Vector2(2900, 1300)
+const ORIGIN_D := Vector2(1500, 400)
 ## How long the swordsmen in D get to form up round their target.
 const SURROUND_TIME := 4.0
 ## Minimum spread (degrees) of the four attackers round the target in D.
@@ -39,6 +42,8 @@ var _c_bowman: Unit
 var _c_swordsman: Unit
 var _c_start := Vector2.ZERO
 var _c_max_retreat := 0.0
+var _c_last := Vector2.INF
+var _c_moved_rooted := 0.0
 
 var _d_target: Unit
 var _d_attackers: Array[Unit] = []
@@ -93,6 +98,9 @@ func _process(delta: float) -> bool:
 	_a_first_hit = _first_hit(_a_first_hit, _a_healthy, _a_wounded, 10)
 	_b_first_hit = _first_hit(_b_first_hit, _b_healthy, _b_wounded, 10)
 	if is_instance_valid(_c_bowman):
+		if _c_bowman.is_rooted() and _c_last != Vector2.INF:
+			_c_moved_rooted = maxf(_c_moved_rooted, _c_bowman.position.distance_to(_c_last))
+		_c_last = _c_bowman.position
 		var away := _c_start.x - _c_bowman.position.x  # The swordsman comes from +x.
 		_c_max_retreat = maxf(_c_max_retreat, away)
 	if _d_spread < 0.0 and _time >= SURROUND_TIME:
@@ -106,11 +114,7 @@ func _process(delta: float) -> bool:
 	_check(_a_first_hit == "wounded", "A: should go for the wounded enemy first (hit %s)" % _a_first_hit)
 	_check(_b_first_hit == "healthy", "B: should keep to the ordered target (hit %s)" % _b_first_hit)
 	_check(_c_max_retreat > 40.0, "C: bowman should back away (moved %.0f px back)" % _c_max_retreat)
-	var bow_left := _hp_ratio(_c_bowman)
-	var sword_left := _hp_ratio(_c_swordsman)
-	_check(bow_left > 0.0 and bow_left > sword_left,
-			"C: kiting bowman should come out ahead (bowman %.0f%% hp, swordsman %.0f%%)" \
-			% [bow_left * 100.0, sword_left * 100.0])
+	_check(_c_moved_rooted < 0.5, "C: bowman moved %.1f px while shooting" % _c_moved_rooted)
 	_check(_d_spread >= MIN_SPREAD, "D: attackers should surround the target (spread %.0f deg)" % _d_spread)
 	_finish()
 	return true
@@ -127,13 +131,6 @@ func _first_hit(already: String, healthy: Variant, wounded: Variant, wounded_hp:
 	if not is_instance_valid(healthy) or healthy.hp < healthy.max_hp():
 		return "healthy"
 	return ""
-
-
-## Share of hp left, 0 if dead. Untyped: the unit may have been freed.
-func _hp_ratio(unit: Variant) -> float:
-	if not is_instance_valid(unit):
-		return 0.0
-	return float(unit.hp) / unit.max_hp()
 
 
 ## Angle covered by the attackers round the target, in degrees.

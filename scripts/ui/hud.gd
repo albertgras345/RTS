@@ -8,6 +8,8 @@ signal build_requested(type_id: int)
 @onready var stock_label: Label = %Stock
 @onready var bar: PanelContainer = $Bar
 @onready var unit_panel: PanelContainer = $UnitPanel
+## Orders for selected carts, above the unit panel (built in code).
+var cart_panel: CartPanel
 
 
 ## The icon row shown in the bar: [icon, amount] per resource, then the
@@ -20,6 +22,10 @@ func _ready() -> void:
 	bar.add_theme_stylebox_override("panel", UiStyle.panel_style())
 	stock_label.add_theme_color_override("font_color", UiStyle.TEXT_COLOUR)
 	unit_panel.build_requested.connect(build_requested.emit)
+	cart_panel = CartPanel.new()
+	cart_panel.below = unit_panel
+	cart_panel.units_root = unit_panel.units_root
+	add_child(cart_panel)
 	stock_label.hide()
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 6)
@@ -48,6 +54,8 @@ static func _icon(path: String, tooltip: String) -> TextureRect:
 ## The node holding every unit, so the unit panel can read the selection.
 func set_units_root(units: Node) -> void:
 	unit_panel.units_root = units
+	if cart_panel:
+		cart_panel.units_root = units
 
 
 ## Called by the game whenever the selection changes.

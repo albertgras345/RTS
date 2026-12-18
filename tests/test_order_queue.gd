@@ -5,7 +5,8 @@ extends SceneTree
 ##  1. Two queued moves: the worker walks to the first point, then the second.
 ##  2. An order without Shift drops what was queued.
 ##  3. Two shift-placed houses: the worker builds the first, then the second.
-##  4. Only order requests can be queued (no surrender through the queue).
+##  4. The owner gets the waypoints of the queue, and they go when it is done.
+##  5. Only order requests can be queued (no surrender through the queue).
 
 const HOUSE_ID := 5
 const TIME_SCALE := 4.0
@@ -60,12 +61,16 @@ func _process(delta: float) -> bool:
 			_game._send_order(&"request_move", _names, [_first], true)
 			_game._send_order(&"request_move", _names, [_second], true)
 			_check(_queue.queued_count(_worker) == 1, "first move starts, second waits")
+			var path := _queue.path_of(_worker)
+			_check(path.size() == 2 and path[0] == _first and path[1] == _second,
+					"the owner sees both waypoints, got %s" % path)
 			_next()
 		1:
 			_closest_to_first = minf(_closest_to_first, _worker.position.distance_to(_first))
 			if _worker.position.distance_to(_second) < 8.0 and _worker.is_idle():
 				_check(_closest_to_first < 8.0, "worker went through the first point")
 				_check(_queue.queued_count(_worker) == 0, "queue empty at the end")
+				_check(_queue.path_of(_worker).is_empty(), "no waypoints once the queue is done")
 				_next()
 			elif _time - _mark > 20.0:
 				_check(false, "worker never reached the second point")
@@ -75,6 +80,7 @@ func _process(delta: float) -> bool:
 			_game._send_order(&"request_move", _names, [_second], true)
 			_game._send_order(&"request_move", _names, [_worker.position + Vector2(0, -24)], false)
 			_check(_queue.queued_count(_worker) == 0, "an order without Shift clears the queue")
+			_check(_queue.path_of(_worker).is_empty(), "an order without Shift clears the waypoints")
 			_next()
 		3:
 			if _time - _mark > 3.0:

@@ -91,6 +91,8 @@ var order_queue := OrderQueue.new()
 var _queued_peer := 0
 ## Finds and labels keeps (rings of stone walls), on every peer.
 var keeps: Keeps
+## Server: troops fetching their loadout from an armoury.
+var outfitter: Outfitter
 ## The map of this match (bases, terrain, resources). Every peer generates
 ## it from the id and seed the server picked (see GameMap). Null before.
 var map: GameMap = null
@@ -105,12 +107,18 @@ var map_seed := 0
 var _wall_from := NO_CELL
 ## Local: where the selected building was clicked (a keep door goes there).
 var _selected_point := Vector2.ZERO
+## Local: the left press that started this click was a double click.
+var _double_click := false
 const NO_CELL := Vector2i(-1, -1)
 ## Every peer: true once the match is over. Everything stays where it was,
 ## frozen, so players can look round the map (see _freeze).
 var match_over := false
 ## Local: this player lost but the match goes on for the others.
 var is_out := false
+## Server only: per player, the gear tier unlocked per Gear.Track.
+var _tiers: Dictionary[int, PackedInt32Array] = {}
+## Local: this player's unlocked gear tiers per Gear.Track.
+var _my_tiers := PackedInt32Array([Gear.BASE_TIER, Gear.BASE_TIER])
 ## Server only: players who lost (king killed, surrendered or left).
 var _defeated: Array[int] = []
 ## Where this player's king look is read from (tests point it elsewhere).
@@ -118,6 +126,7 @@ var king_look_path := KingLook.SAVE_PATH
 
 
 func _ready() -> void:
+	add_to_group("game")
 	units.child_entered_tree.connect(_on_unit_added)
 	order_queue.name = "OrderQueue"
 	order_queue.game = self
@@ -128,6 +137,10 @@ func _ready() -> void:
 	groups.camera = camera
 	groups.group_selected.connect(func(_group: int) -> void: _set_selected_building(null))
 	add_child(groups)
+	outfitter = Outfitter.new()
+	outfitter.name = "Outfitter"
+	outfitter.game = self
+	add_child(outfitter)
 	keeps = Keeps.new()
 	keeps.name = "Keeps"
 	keeps.buildings = buildings
@@ -180,7 +193,8 @@ func start_server() -> void:
 		node.position = GameMap.tile_centre(entry[1])
 		resources.add_child(node, true)
 	for entry: Array in Fauna.plan(map, seed_value):
-		spawn_animal(entry[0], GameMap.tile_centre(entry[1]), entry[2])
+		var animal := spawn_animal(entry[0], GameMap.tile_centre(entry[1]), entry[2])
+		animal.home = GameMap.tile_centre(entry[3])  # The herd grazes round its centre.
 	Network.player_joined.connect(_add_player)
 	Network.player_left.connect(defeat)
 	_add_player(1)
@@ -298,6 +312,114 @@ func spend(peer_id: int, cost: PackedInt32Array) -> bool:
 			left -= taken
 	_send_stock(peer_id)
 	return true
+
+
+## Server only: a cart took goods out of a storage (for the forge).
+func _on_storage_taken(peer_id: int, type: ResourceNode.Type, amount: int) -> void:
+	if not _stock.has(peer_id):
+		return
+	_stock[peer_id][type] = maxi(_stock[peer_id][type] - amount, 0)
+	_send_stock(peer_id)
+
+
+## Server only: the highest gear tier `peer_id` may forge on `track`
+## (Gear.Track). Research raises it.
+func gear_tier(peer_id: int, track: int) -> int:
+	return tiers_of(peer_id)[track]
+
+
+## Server only: unlocked tier per Gear.Track (a copy).
+func tiers_of(peer_id: int) -> PackedInt32Array:
+	if _tiers.has(peer_id):
+		return _tiers[peer_id].duplicate()
+	return PackedInt32Array([Gear.BASE_TIER, Gear.BASE_TIER])
+
+
+## Local: the highest gear tier this player may forge on `track`.
+func my_gear_tier(track: int) -> int:
+	return _my_tiers[track]
+
+
+## Local: unlocked tier per Gear.Track (a copy).
+func my_tiers() -> PackedInt32Array:
+	return _my_tiers.duplicate()
+
+
+## Runs on the server. One of the sender's working churches starts
+## researching `topic`: the next tier of its track, not already being
+## researched in another church. Charged unless DebugSettings.free_upgrades.
+@rpc("any_peer", "call_local", "reliable")
+func request_research(building_name: String, topic: int) -> void:
+	if not multiplayer.is_server():
+		return
+	var sender := multiplayer.get_remote_sender_id()
+	if sender == 0:
+		sender = 1
+	var church := buildings.get_node_or_null(NodePath(building_name)) as Church
+	if not is_active(sender) or church == null or church.owner_peer != sender or church.is_queued_for_deletion() \
+			or not church.is_working() or church.researching != Research.NONE \
+			or not Research.is_next(topic, tiers_of(sender)):
+		return
+	for other: Building in buildings.get_children():
+		if other is Church and other.owner_peer == sender and (other as Church).researching == topic:
+			return
+	if not DebugSettings.free_upgrades and not spend(sender, Research.cost(topic)):
+		return
+	church.start(topic)
+
+
+## Server only: a church finished `topic`.
+func _on_researched(topic: int, church: Church) -> void:
+	var peer_id := church.owner_peer
+	var tiers := tiers_of(peer_id)
+	tiers[Research.track(topic)] = maxi(tiers[Research.track(topic)], Research.tier(topic))
+	_tiers[peer_id] = tiers
+	if peer_id > 0 and _is_connected(peer_id):
+		_receive_tiers.rpc_id(peer_id, tiers)
+
+
+@rpc("authority", "call_local", "reliable")
+func _receive_tiers(tiers: PackedInt32Array) -> void:
+	if tiers.size() == _my_tiers.size():
+		_my_tiers = tiers
+
+
+## Runs on the server. The loadout [weapon, armour, shield] (Equipment
+## values) the troops of one of the sender's barracks fetch from an
+## armoury. Troops it already made that no one has ordered go for it too.
+@rpc("any_peer", "call_local", "reliable")
+func request_loadout(building_name: String, weapon_value: int, armor_value: int, shield_value: int) -> void:
+	if not multiplayer.is_server():
+		return
+	var sender := multiplayer.get_remote_sender_id()
+	if sender == 0:
+		sender = 1
+	var barracks := buildings.get_node_or_null(NodePath(building_name)) as Barracks
+	if not is_active(sender) or barracks == null or barracks.owner_peer != sender or barracks.is_queued_for_deletion():
+		return
+	if weapon_value < 0 or weapon_value >= Equipment.WEAPON_STATS.size() \
+			or armor_value < 0 or armor_value >= Equipment.ARMOR_STATS.size() \
+			or shield_value < 0 or shield_value >= Equipment.SHIELD_STATS.size() \
+			or not Equipment.is_valid(weapon_value, armor_value, shield_value):
+		return
+	barracks.gear_loadout = PackedInt32Array([weapon_value, armor_value, shield_value])
+
+
+## Runs on the server. What one of the sender's forges makes: a Gear item
+## or Forge.AUTO. Items of a tier not unlocked are refused.
+@rpc("any_peer", "call_local", "reliable")
+func request_forge_order(building_name: String, item: int) -> void:
+	if not multiplayer.is_server():
+		return
+	var sender := multiplayer.get_remote_sender_id()
+	if sender == 0:
+		sender = 1
+	var forge := buildings.get_node_or_null(NodePath(building_name)) as Forge
+	if not is_active(sender) or forge == null or forge.owner_peer != sender or forge.is_queued_for_deletion():
+		return
+	if item != Forge.AUTO and not forge.can_make(item):
+		return
+	forge.order = item
 
 
 func _send_stock(peer_id: int) -> void:
@@ -477,12 +599,18 @@ func _unhandled_input(event: InputEvent) -> void:
 			if mb.pressed:
 				_drag_start = get_global_mouse_position()
 				_dragging = true
+				_double_click = mb.double_click
 			elif _dragging:
 				_dragging = false
 				overlay.clear()
-				_select(_drag_start, get_global_mouse_position(), mb.shift_pressed)
+				var point := get_global_mouse_position()
+				var same_kind := (_double_click or mb.ctrl_pressed) \
+						and _drag_start.distance_to(point) < DRAG_THRESHOLD
+				_double_click = false
+				if not same_kind or not _select_kind_on_screen(point, mb.shift_pressed):
+					_select(_drag_start, point, mb.shift_pressed)
 		elif mb.button_index == MOUSE_BUTTON_RIGHT and mb.pressed:
-			_order(get_global_mouse_position(), mb.shift_pressed)
+			_order(get_global_mouse_position(), mb.shift_pressed, mb.ctrl_pressed)
 	elif event is InputEventMouseMotion and _dragging:
 		overlay.show_rect(_drag_start, get_global_mouse_position())
 
@@ -645,6 +773,30 @@ func _select(from: Vector2, to: Vector2, add: bool) -> void:
 	_set_selected_building(building)
 
 
+## Double click (or Ctrl + click) on one of our units: select every unit of
+## that kind on screen (added to the selection with Shift). False if no unit
+## of ours is under the cursor.
+func _select_kind_on_screen(point: Vector2, add: bool) -> bool:
+	var clicked: Unit = null
+	var best := CLICK_RADIUS
+	for unit: Unit in units.get_children():
+		var distance := unit.position.distance_to(point)
+		if unit.is_mine() and distance <= best:
+			clicked = unit
+			best = distance
+	if clicked == null:
+		return false
+	var view := get_canvas_transform().affine_inverse() * get_viewport_rect()
+	var same := UnitKinds.same_kind_in(units.get_children(), clicked, view)
+	for unit: Unit in units.get_children():
+		if unit in same:
+			unit.selected = true
+		elif not add and unit.is_mine():
+			unit.selected = false
+	_set_selected_building(null)
+	return true
+
+
 ## Local: [the selected building or null, where it was clicked]. The wall
 ## menu reads it.
 func selected_building() -> Array:
@@ -766,12 +918,18 @@ func request_remove(building_name: String, wall_block := -1) -> void:
 ## Right click: attack the enemy unit or enemy wall/door under the cursor,
 ## gather the resource under it, bring cargo into our camp, or just move.
 ## With Shift the order waits until the units finish their current ones.
-func _order(point: Vector2, queued := false) -> void:
+func _order(point: Vector2, queued := false, route := false) -> void:
 	var names := _selected_names()
 	if names.is_empty():
 		if is_instance_valid(_selected_building) and _selected_building.can_rally():
 			request_rally.rpc_id(1, _selected_building.name, point)
 		return
+	if route:
+		# Ctrl+right-click: an own camp or forge joins (or leaves) the carts' route.
+		var stop := _building_at(point)
+		if stop and stop.owner_peer == multiplayer.get_unique_id() and (stop is Camp or stop is Forge):
+			request_cart_route.rpc_id(1, names, stop.name)
+			return
 	var enemy := _enemy_at(point)
 	if enemy:
 		_send_order(&"request_attack", names, [enemy.name], queued)
@@ -914,6 +1072,7 @@ func _owned_units(unit_names: PackedStringArray) -> Array[Unit]:
 		if unit and unit.owner_peer == sender and not unit.is_queued_for_deletion():
 			owned.append(unit)
 			_mounting.erase(unit)  # Any new order cancels a pending mount.
+			outfitter.cancel(unit)  # And a trip to the armoury.
 			if _queued_peer == 0:
 				order_queue.clear(unit)  # An order without Shift drops the queue.
 	return owned
@@ -992,6 +1151,11 @@ func request_rally(building_name: String, point: Vector2) -> void:
 	building.rally_point = Vector2.INF if on_itself else point
 
 
+## Server only: see _send_to_rally.
+func send_to_rally(unit: Unit, building: Building) -> void:
+	_send_to_rally(unit, building)
+
+
 ## Server only: a unit that just came out of `building` heads to its rally
 ## point, if it has one. Workers sent onto a resource start gathering it.
 func _send_to_rally(unit: Unit, building: Building) -> void:
@@ -1047,6 +1211,10 @@ func _on_cart_exiting(cart: Cart) -> void:
 	var storage = cart.home
 	if cart.hp > 0 or not is_inside_tree() or not is_instance_valid(storage):
 		return  # Removed for another reason (its player left), or homeless.
+	for unit in units.get_children():
+		if unit is Cart and unit != cart and unit.home == storage and unit.hp > 0 \
+				and not unit.is_queued_for_deletion():
+			return  # A bought cart still lives here: no free replacement.
 	var timer := get_tree().create_timer(CART_RESPAWN * DebugSettings.timer_scale)
 	storage.track_cart(timer)
 	await timer.timeout
@@ -1057,6 +1225,64 @@ func _on_cart_exiting(cart: Cart) -> void:
 			storage.set_cart_state(Storage.CART_OUT)
 			return  # Another cart moved in meanwhile.
 	_spawn_cart(storage)
+
+
+## Runs on the server. One of the sender's working storages buys another
+## cart (up to Storage.MAX_CARTS). Charged unless DebugSettings.free_buildings.
+@rpc("any_peer", "call_local", "reliable")
+func request_buy_cart(building_name: String) -> void:
+	if not multiplayer.is_server():
+		return
+	var sender := multiplayer.get_remote_sender_id()
+	if sender == 0:
+		sender = 1
+	var storage := buildings.get_node_or_null(NodePath(building_name)) as Storage
+	if not is_active(sender) or storage == null or storage.owner_peer != sender or storage.is_queued_for_deletion() \
+			or not storage.is_working() or storage.count_carts() >= Storage.MAX_CARTS:
+		return
+	if not DebugSettings.free_buildings and not spend(sender, Prices.of_cart()):
+		return
+	_spawn_cart(storage)
+
+
+## Runs on the server. Orders for the sender's selected carts: which jobs
+## (Cart.Job) and which goods (a ResourceNode.Type or Cart.ALL_GOODS).
+@rpc("any_peer", "call_local", "reliable")
+func request_cart_orders(unit_names: PackedStringArray, job: int, goods: int) -> void:
+	if not multiplayer.is_server():
+		return
+	for unit in _owned_units(unit_names):
+		if unit is Cart:
+			(unit as Cart).set_orders(job, goods)
+
+
+## Runs on the server. Adds one of the sender's camps or forges to the
+## selected carts' route, or takes it off if every one of them has it
+## already. An empty name clears the route.
+@rpc("any_peer", "call_local", "reliable")
+func request_cart_route(unit_names: PackedStringArray, building_name: String) -> void:
+	if not multiplayer.is_server():
+		return
+	var carts: Array[Cart] = []
+	for unit in _owned_units(unit_names):
+		if unit is Cart:
+			carts.append(unit as Cart)
+	if carts.is_empty():
+		return
+	if building_name == "":
+		for cart in carts:
+			cart.route = PackedStringArray()
+		return
+	var building := buildings.get_node_or_null(NodePath(building_name)) as Building
+	if building == null or building.owner_peer != carts[0].owner_peer or building.is_queued_for_deletion() \
+			or not (building is Camp or building is Forge):
+		return
+	var everyone_has := true
+	for cart in carts:
+		everyone_has = everyone_has and cart.route.has(building_name)
+	for cart in carts:
+		if cart.route.has(building_name) == everyone_has:
+			cart.toggle_route(building)
 
 
 ## Server only: a house, barracks or other producer was finished; fill its
@@ -1087,7 +1313,11 @@ func _fill_slot(producer: Producer, slot: int, delay: float) -> void:
 	var spot := producer.centre() + Vector2(randf_range(-6.0, 6.0), randf_range(-6.0, 6.0))
 	var unit := _spawn_unit(producer.unit_scene, producer.owner_peer, producer.team, spot, producer.loadout_of(slot))
 	unit.set_meta("home", producer)
-	_send_to_rally(unit, producer)
+	var barracks := producer as Barracks
+	if barracks:
+		outfitter.add_fresh(unit)
+	if barracks == null or not barracks.has_loadout() or not outfitter.send(unit, barracks.wanted(), barracks):
+		_send_to_rally(unit, producer)
 	unit.tree_exiting.connect(_on_produced_unit_exiting.bind(unit, producer, slot))
 	producer.set_slot_state(slot, Producer.SLOT_ALIVE)
 
@@ -1118,7 +1348,7 @@ func request_building_order(unit_names: PackedStringArray, building_name: String
 	for unit in _owned_units(unit_names):
 		var own := unit.owner_peer == building.owner_peer
 		if unit.has_method("command_pickup"):
-			if building is Camp:
+			if building is Camp or building is Forge or (building is Armoury and not own):
 				unit.command_pickup(building)
 			elif own and building is Storage:
 				unit.command_go_home()
@@ -1130,6 +1360,11 @@ func request_building_order(unit_names: PackedStringArray, building_name: String
 			if building.can_be_hit(block):
 				unit.command_attack_block(building, block)
 			else:
+				unit.command_move(point)
+		elif building is Armoury and _is_troop(unit) and building.is_working():
+			# Own armoury: troops from a barracks fetch its loadout.
+			var from = unit.get_meta("home") if unit.has_meta("home") else null
+			if not (is_instance_valid(from) and from is Barracks and outfitter.send(unit, from.wanted(), null)):
 				unit.command_move(point)
 		elif unit is Worker:
 			var worker := unit as Worker
@@ -1186,11 +1421,14 @@ func place_building(peer_id: int, type_id: int, origin: Vector2i, door_side := 0
 	building.destroyed.connect(_release_building.bind(building))
 	if building is Storage:
 		(building as Storage).received.connect(add_stock)
+		(building as Storage).taken.connect(_on_storage_taken)
 		building.completed.connect(_on_storage_completed.bind(building))
 	elif building is Producer:
 		building.completed.connect(_on_producer_completed.bind(building))
 	elif building is Stable:
 		building.completed.connect(_run_stable.bind(building))
+	elif building is Church:
+		(building as Church).researched.connect(_on_researched.bind(building))
 	buildings.add_child(building, true)
 	_clear_footprint(building)
 	return building
@@ -1232,15 +1470,24 @@ func _release_building(building: Building) -> void:
 			_send_stock(building.owner_peer)
 	elif building is Camp:
 		held = (building as Camp).stored
+	elif building is Forge:
+		held = (building as Forge).inputs
+	var gear := Gear.empty()
+	if building is Forge:
+		gear = (building as Forge).output
+	elif building is Armoury:
+		gear = (building as Armoury).gear
 	if building is Tannery:
 		_drop_carcasses(building as Tannery)
-	var total := 0
+	var total := Gear.total(gear)
 	for amount in held:
 		total += amount
 	if total > 0:
 		var pile: GoodsPile = PILE_SCENE.instantiate()
 		pile.position = building.centre()
-		pile.stored = held.duplicate()
+		if not held.is_empty():
+			pile.stored = held.duplicate()
+		pile.gear = gear.duplicate()
 		piles.add_child(pile, true)
 
 

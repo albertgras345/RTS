@@ -23,10 +23,11 @@ Realistic medieval. No magic or fantasy creatures. Placeholder art is drawn in c
 | Church | 150 | 120 | | |
 | Forge | 80 | 60 | | 30 |
 | Stone wall | | 40 | | |
+| Armoury | 80 | 40 | | |
 
 ## Debug menu (F1)
 
-Debug builds only (the editor); the server refuses requests otherwise. Settings are shared by the whole match (`DebugSettings`): free buildings (default on), free upgrades (none exist yet), no population cap, build/production timer scale (block building, houses, barracks, stable, carts), game speed (`Engine.time_scale` on every peer). Buttons: +100 / +1000 of each resource, finish my buildings, spawn 5 workers / 5 troops (sword, mail, shield) at the screen centre, reset settings.
+Debug builds only (the editor); the server refuses requests otherwise. Settings are shared by the whole match (`DebugSettings`): free buildings (default on), free upgrades (church research), no population cap, build/production timer scale (block building, houses, barracks, stable, carts), game speed (`Engine.time_scale` on every peer). Buttons: +100 / +1000 of each resource, finish my buildings, spawn 5 workers / 5 troops (sword, mail, shield) at the screen centre, reset settings.
 - Buildings are prefabs (a fixed shape of blocks per type) placed pick-and-place on the grid. The ghost is green if it fits: inside the map, one free cell from other buildings, no resource inside.
 - Placing creates a **blueprint**. Workers selected when you place it (or sent with right-click) build it **block by block** (0.5 s per block for one worker). Each block fills up and becomes solid when done, and anyone standing in it is moved out. The same order repairs damaged or broken blocks.
 - When a camp is finished, the workers who built it start gathering that camp's resource.
@@ -57,7 +58,42 @@ Buildings are **walled enclosures**, not solid blocks: a rectangle of wall block
 1. **Workers** gather from resource nodes (trees -> wood, rocks -> stone, berry bushes -> food, veins -> metal), carry up to 10 units at a time and drop them **inside** the nearest own camp **for that resource**: lumber camp (wood), quarry (stone), mine (metal), food gatherer (food). Players build them next to the resource clusters. Goods stay in the camp. *Implemented.*
 2. **Storage + cart.** *Implemented.* 2 s after a storage is finished, a **cart** appears in its centre. It loops on its own: it picks the own finished camp holding the most, loads up to 40, drives into the storage and unloads. Only then do the goods count as stock (top bar). Right-click a camp with the cart selected for a **priority pickup**, own or enemy (stealing). After delivering it, the cart goes back to its loop. To steal, the cart has to get inside, so the enemy door or a wall must be broken first. Carts have 150 hp, can't fight and can be destroyed. Right-click your storage to send the cart home; a plain move order is followed, then it resumes the loop.
 3. **Tannery** (carcasses). *Implemented.* With an own tannery, the cart takes turns between camps and the nearest carcass within 900 px of the tannery that no other cart is fetching; it loads the whole carcass and drops it in the tannery's queue (5 carcasses). Right-click a carcass with the cart selected to haul that one. The tannery drains the front carcass by 2 every second: a deer or boar gives 2 food, a wolf 1 food + 1 metal. The output sits in the tannery like in a camp until a cart takes it to the storage. Butchering a carcass with workers stays the quick option (all food, no metal); the tannery is slow but hands-off. A removed or destroyed tannery drops its queued carcasses on the ground.
-4. From the warehouse, goods go to **production buildings**: crafting, troop production, refining (e.g. metal ore -> iron). *Later.*
+4. From the warehouse, goods go to **production buildings**. The first one is the forge (below); refining (metal ore -> iron) is still to come.
+5. **Forge and armoury.** *Implemented.* The forge makes **gear**: every weapon, armour and shield in Equipment is an item (`Gear`). Carts keep the forge stocked from their storage, up to 40 wood, 30 food and 80 metal (more if the chosen item needs twice that); what they take leaves the stock. It makes one item at a time out of those inputs and keeps up to 10 finished items until a cart takes them to the nearest **armoury** (new building, the size of the forge). The info panel shows what it is making, its inputs and its finished gear, and has a **Make** list: Auto, or one item. Auto makes, of the items it may and can afford, the one the barracks loadouts lack most (one per troop slot, minus what is in stock in the forge and armouries); if none lacks anything, the one with the fewest in stock. Only tier 1 can be made until research (church) unlocks more. A broken forge pauses.
+   - Idle carts take turns between four jobs: camps -> storage, storage -> forge, forge -> armoury, and carcasses -> tannery (when there is one). Gear has its own room in a cart (10 items) and always goes to an armoury.
+   - Gear can be stolen like goods: right-click an enemy armoury (or any forge) with a cart once you are inside. A removed or destroyed forge or armoury drops its gear (and the forge its inputs) as a pile any cart can take.
+
+| Item | Tier | Wood | Food | Metal | Time |
+|------|------|------|------|-------|------|
+| Axe | 1 | 10 | | 10 | 8 s |
+| Spear | 1 | 15 | | 5 | 8 s |
+| Bow | 1 | 20 | | | 8 s |
+| Gambeson | 1 | | 15 | | 8 s |
+| Hardened leather | 1 | | 20 | | 8 s |
+| Sword | 2 | 5 | | 20 | 14 s |
+| Mace | 2 | 5 | | 20 | 14 s |
+| Crossbow | 2 | 20 | | 15 | 14 s |
+| Mail | 2 | | | 30 | 14 s |
+| Scale | 2 | | 5 | 35 | 14 s |
+| Lamellar | 2 | 5 | 5 | 30 | 14 s |
+| Round shield | 2 | 15 | | 5 | 14 s |
+| Halberd | 3 | 10 | | 35 | 22 s |
+| Brigandine | 3 | | 10 | 40 | 22 s |
+| Half plate | 3 | | | 50 | 22 s |
+| Full plate | 3 | | | 70 | 22 s |
+
+Food stands in for cloth and leather for now. Times follow the debug timer scale.
+
+**Troops fetch their gear.** Barracks troops still come out with nothing. Each barracks has a **Gear** setting in its info panel: weapon, armour, shield (a two-handed weapon and a shield can't go together). With one set, each new troop first walks into the nearest own armoury that has some of it, takes every piece it lacks that is there, hands back what that replaces, and then goes to the rally point. Troops that didn't get everything go back by themselves once an armoury has the rest, as long as their player hasn't given them an order. Right-clicking your armoury with barracks troops selected sends them for their barracks' gear too.
+
+**Research (church).** *Implemented.* Gear tiers come in two tracks: weapons, and armour (shields go with armour). Tier 1 (axe, spear, bow, gambeson, hardened leather) can be forged from the start; the church unlocks the rest, one topic at a time, from its info panel. Only the next tier of a track is offered. A topic is paid when it starts (unless "Free upgrades" is on in the debug menu, the default for now), pauses while the church is broken and is lost with the church. Two churches can research the two tracks at once.
+
+| Topic | Unlocks | Wood | Food | Metal | Time |
+|-------|---------|------|------|-------|------|
+| Iron weapons | weapons tier 2 (sword, mace, crossbow) | 50 | 100 | 60 | 40 s |
+| Steel weapons | weapons tier 3 (halberd) | 100 | 200 | 150 | 70 s |
+| Mail and shields | armour tier 2 (mail, scale, lamellar, round shield) | 50 | 100 | 80 | 40 s |
+| Plate armour | armour tier 3 (brigandine, half plate, full plate) | 100 | 200 | 200 | 70 s |
 
 Carried goods are lost if a worker is given a different resource type. The HUD only counts what is in storage, never what sits in camps.
 
@@ -142,14 +178,15 @@ Realistic European wildlife, no fantasy beasts. Animals belong to nobody (`Anima
 
 | Animal | HP | Walk / run | Bite | Group | Temper | Carcass food |
 |--------|----|-----------|------|-------|--------|--------------|
-| Deer | 35 | 60 / 185 | - | herd of 3-5 | Shy: runs from anyone within 130 px, and from whoever hits it | 100 |
+| Deer | 35 | 60 / 185 | - | herd of 3-5 | Shy: runs from anyone within 130 px, and from whoever hits it, for at most 4 s at a time; then it stands still, tired, for 5 s | 100 |
 | Boar | 70 | 55 / 150 | 10 piercing, every 1.2 s | 1-2 | Defensive: charges whoever hurts it | 150 |
 | Wolf | 50 | 70 / 165 | 9 cutting, every 1.0 s | pack of 2-3 | Predator: attacks people within 150 px while in its territory (260 px round its den); the pack joins in; under 30% hp it runs | 60 (in a tannery: 30 food + 30 metal) |
 
 - **Hunting**: right-click an animal to attack it, like an enemy unit. Bows suit deer, which outrun everything on foot. Troops never chase deer or boars on their own, but they do fight wolves (and any animal that is attacking) on sight. Workers can be ordered to attack too (3 damage).
-- **Leash**: a boar or wolf drops a chase once it or its target is more than 380 px from home, and walks back.
+- **Giving up**: a boar or wolf drops a chase once it or its target is more than 300 px from home, or after 6 s without reaching its target. It walks back and leaves people alone for 10 s (it still bites anyone right next to it).
+- **Herds**: every member of a herd or pack grazes within 60 px of one shared home (the group's centre), so groups stay tight.
 - **Carcass**: a dead animal leaves a carcass where it fell: a food resource workers gather like berries and take to a food gatherer, or that a cart hauls to a tannery (see Economy). It doesn't rot: it stays until gathered.
-- **Where they live** (`scripts/game/fauna.gd`): placed once by the server at match start, point-symmetric like the map. Deer herds by woods and berries, boars in the woods, both at least 16 cells from any base; wolf packs at least 22 cells out, so towards the middle. Per half map on 128 x 72: 3 deer herds, 2 boar groups, 1 wolf pack; bigger maps get more. None on the plain test map.
+- **Where they live** (`scripts/game/fauna.gd`): placed once by the server at match start, point-symmetric like the map. Every animal starts on open ground, with no tree, bush or rock within 2 tiles, so never inside a forest or on a bush. Deer herds in clearings near woods and berries, boars at the edge of the woods, both at least 16 tiles from any base; wolf packs at least 22 tiles out, so towards the middle. A group starts packed round its centre tile. Per half map on 128 x 72: 3 deer herds, 2 boar groups, 1 wolf pack; bigger maps get more. None on the plain test map.
 - Animals don't block building placement; one standing where a building goes is moved out. They can't pass anyone's doors.
 - Debug menu (F1): spawn a deer herd, two boars or a wolf pack at the screen centre.
 - Sprites seen from above, head up, turned to where the animal faces: `assets/sprites/units/deer|boar|wolf.png`; carcasses `assets/sprites/resources/<animal>_carcass.png`. Cut from `assets/sprites/source/fauna.png`. Minimap: small tan dots.
@@ -186,9 +223,14 @@ Two separate layers:
 - **Minimap**: square, flush in the bottom-right corner; buildings are squares, units are dots.
 - **Method** (`scripts/game/game_map.gd`): one hand-made template per map, like Age of Empires random map scripts, with seeded randomness for the details. Each map is **point-symmetric** (the bottom half is the top half turned 180 degrees), so facing bases get the same ground and resources. A flood fill checks every base reaches the others; a map that fails is drawn again. Considered and not used: pure noise terrain (hard to keep fair and readable), wave function collapse and search-based generation (more work than two maps need).
 - **Sync**: only the server picks the map id and seed. Each client gets the map id, size and seed when it joins and builds the same terrain itself (integer-only randomness). Resource nodes come through the usual spawner.
-- **Terrain**: water and rock block units and buildings (NavGrid walls with owner 0); fords, dirt and dark grass are walkable. Bases (12 cells around each start) are always clear and get the standard resource clusters, slightly shifted each match.
-- **Riverlands**: west against east, a 4-cell river winds down the middle with 2 to 5 fords; woods on both banks, berries near the river, a stone and a metal spot per side.
-- **Highlands**: rocky ridges with passes, small lakes, and a ring of rock around the centre (open north/south or east/west, sometimes both) holding rich stone and metal.
-- **Resources on the map**: trees come packed in groves and forests. Stone and metal are **rocks**: several square blocks on touching cells (stone 60, metal 50 each). Blocks are solid, so units walk around a rock; a block breaks when mined out, opening its cell. Workers mine a rock from the outside in: one sent to an inner block takes the nearest exposed one. Each base gets a grove, one stone rock and one metal rock, plus its berry bushes.
+- **Terrain**: water and rock block units and buildings (NavGrid walls with owner 0); fords, dirt and dark grass are walkable. Bases (12 tiles around each start) are always clear of water and rock.
+- **Riverlands**: west against east, a 4-cell river winds down the middle with 2 to 5 fords; thick woods on both banks (about 20% of the open ground), berry patches by the river, stone and metal rocks out in the open away from the bases.
+- **Highlands**: rocky ridges with passes, small lakes, and a ring of rock around the centre (open north/south or east/west, sometimes both) holding a big metal rock and a big stone rock; stone outcrops lean against the ridges; fewer woods (about 12%).
+- **Resource placement** (`scripts/game/map_resources.gd`, `MapResources`): templates only say what they want, how much and roughly where (an area, a preference such as near water or far from bases, a forest cover in percent); the placer finds the spots and grows the shapes, so a new map gets good resources from a few lines.
+  - *Base kit*, the same for every base: a berry patch (6 to 7 bushes, 6-8 tiles out), a grove (16-22 trees), a stone rock (9-11 blocks) and a metal rock (8-10 blocks) at 9-11 tiles, each in its own direction, never within 5 tiles of the centre.
+  - *Sites*: a few random candidates (in the area, or on a ring around a base); a candidate needs 70% free ground for its shape and must keep away from bases, other clusters (a free lane of 2-3 tiles) and the mirrors of both. The best score wins: free ground + a little randomness + the template's preference.
+  - *Shapes*: a field of 1-3 random stretched, turned ellipses (lobes) plus coarse value noise; the shape grows from the lowest cell, always taking the lowest neighbouring cell, so it is connected, has the asked size and bends around water and rock; big shapes get one smoothing pass (fill notches, cut spurs). Forests: big lumpy blobs (45-110 trees on a small map, more on bigger maps) on dark grass, every inner tile a tree, 80% of the rim; groves 10-18; rocks rough boulders of 9-14 blocks; berries tight patches of 6-7.
+  - Rocks stay a tile away from water, cliffs and fords, nothing goes on a ford, and the map check routes around rocks, so a rock never closes a pass or cuts a base off.
+- **Resources on the map**: trees come packed in groves and forests. Stone and metal are **rocks**: several square blocks on touching cells (stone 60, metal 50 each). Blocks are solid, so units walk around a rock; a block breaks when mined out, opening its cell. Workers mine a rock from the outside in: one sent to an inner block takes the nearest exposed one. Each base gets the base kit above.
 - Up to 4 bases per map: 0 vs 1 is the 2-player match (opposite corners), 2 and 3 are for more players. With fewer players, the empty bases' resources are free to take.
 - Headless tests that start a match use a plain "Open" map (the old fixed bases, no obstacles), which `Game.map_choice` defaults to.

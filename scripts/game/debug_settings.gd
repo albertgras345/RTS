@@ -6,7 +6,7 @@ class_name DebugSettings
 ## Buildings cost nothing (Prices are not charged). On by default until the
 ## economy is balanced.
 static var free_buildings := true
-## Upgrades cost nothing. No upgrades exist yet: this is read once they do.
+## Upgrades (church research) cost nothing.
 static var free_upgrades := true
 ## Population caps are ignored.
 static var no_pop_cap := false

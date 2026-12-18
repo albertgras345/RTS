@@ -4,8 +4,10 @@ extends SceneTree
 ## Exits with code 0 if every check passes, 1 otherwise.
 ##
 ## Rules: the panel is hidden with nothing selected; one unit shows its name
-## and HP, a troop also shows its equipment; a group shows a count and a
-## summary by kind; the stats popup lists the troop's fighting stats; the
+## and HP, a troop also shows its equipment; a group shows a count and one
+## portrait per kind with how many are selected, and clicking a kind's
+## portrait keeps only that kind (Shift + click drops it); a double click
+## picks the units of the same kind and owner inside the view; the stats popup lists the troop's fighting stats; the
 ## build menu sits inside the panel and is shown only while the game says a
 ## worker is selected; enemy units are never shown.
 
@@ -87,8 +89,52 @@ func _run() -> void:
 	bow.selected = true
 	panel.refresh()
 	_check(panel.name_label.text == "3 selected", "group count, got '%s'" % panel.name_label.text)
-	_check(panel.group_label.text == "1 Archer, 1 Swordsman, 1 Worker", "group summary, got '%s'" % panel.group_label.text)
+	_check(panel.portraits.visible and not panel.portrait.visible, "a group shows small portraits, not the big one")
+	_check(panel.portraits.get_child_count() == 3, "one portrait per kind, got %d" % panel.portraits.get_child_count())
 	_check(not panel.equipment.visible, "no equipment slots for a group")
+
+	var sword2: Unit = UNIT_SCENE.instantiate()
+	units.add_child(sword2)
+	sword2.equip(W.SWORD, A.NONE, S.NONE)
+	sword2.selected = true
+	panel.refresh()
+	_check(panel.portraits.get_child_count() == 3, "two swordsmen share a portrait")
+	_check(_tile_count(panel, 0) == "2", "most common kind first, with its count, got '%s'" % _tile_count(panel, 0))
+	_check(panel.kind_unit(0) == sword, "the swordsman tile shows the first swordsman")
+	_check(_tile_count(panel, 1) == "1", "archer tile counts 1")
+
+	panel.select_kind(0, true)  # Shift + click: drop the swordsmen.
+	_check(not sword.selected and not sword2.selected and bow.selected and worker.selected,
+			"Shift + click on a portrait deselects that kind")
+	sword.selected = true
+	sword2.selected = true
+	panel.refresh()
+	panel.select_kind(0)  # Click: only the swordsmen.
+	_check(sword.selected and sword2.selected and not bow.selected and not worker.selected,
+			"click on a portrait keeps only that kind")
+	_check(panel.portraits.get_child_count() == 1, "one tile left, got %d" % panel.portraits.get_child_count())
+	bow.selected = true
+	worker.selected = true
+
+	# Double click: same kind, same owner, inside the view.
+	sword.position = Vector2(100, 100)
+	sword2.position = Vector2(300, 100)
+	var far_sword: Unit = UNIT_SCENE.instantiate()
+	units.add_child(far_sword)
+	far_sword.equip(W.SWORD, A.NONE, S.NONE)
+	far_sword.position = Vector2(5000, 100)
+	var enemy_sword: Unit = UNIT_SCENE.instantiate()
+	enemy_sword.owner_peer = 2
+	units.add_child(enemy_sword)
+	enemy_sword.equip(W.SWORD, A.NONE, S.NONE)
+	enemy_sword.position = Vector2(200, 100)
+	bow.position = Vector2(150, 100)
+	var same := UnitKinds.same_kind_in(units.get_children(), sword, Rect2(0, 0, 1000, 600))
+	_check(same.size() == 2 and sword in same and sword2 in same,
+			"double click picks our swordsmen on screen only, got %d" % same.size())
+	far_sword.free()
+	enemy_sword.free()
+	sword2.free()
 
 	for unit: Unit in [sword, bow, worker]:
 		unit.selected = false
@@ -101,6 +147,12 @@ func _run() -> void:
 	if _failures.is_empty():
 		print("test_unit_panel: PASS")
 	quit(0 if _failures.is_empty() else 1)
+
+
+func _tile_count(panel: PanelContainer, index: int) -> String:
+	if index >= panel.portraits.get_child_count():
+		return ""
+	return (panel.portraits.get_child(index).get_child(0) as Label).text
 
 
 func _check(ok: bool, what: String) -> void:

@@ -18,8 +18,13 @@ const BUILDINGS := {
 	"Church": [150, 120, 0, 0],
 	"Forge": [80, 60, 0, 30],
 	"Stone wall": [0, 40, 0, 0],
+	"Armoury": [80, 40, 0, 0],
 	"Tannery": [70, 20, 0, 0],
 }
+## An extra cart, bought at a storage (each storage gets its first free).
+const CART := [60, 0, 20, 0]
+## Gear costs and forging times are in Gear (COSTS, TIMES): the forge reads
+## them, and BuildingTypes (which Prices reads) loads the forge.
 
 
 ## The cost of building type `id` (a BuildingTypes.LIST index).
@@ -32,6 +37,11 @@ static func of_building(id: int) -> PackedInt32Array:
 	for type in mini(listed.size(), cost.size()):
 		cost[type] = listed[type]
 	return cost
+
+
+## The cost of an extra cart.
+static func of_cart() -> PackedInt32Array:
+	return PackedInt32Array(CART)
 
 
 ## True if `stock` holds at least `cost` of every resource.

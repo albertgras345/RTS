@@ -5,6 +5,8 @@ extends Building
 ## drop a load here by hand.
 
 signal received(peer_id: int, type: ResourceNode.Type, amount: int)
+## Goods left the storage (a cart took them to the forge).
+signal taken(peer_id: int, type: ResourceNode.Type, amount: int)
 
 ## Amount held per ResourceNode.Type. Replicated.
 @export var stored := PackedInt32Array():
@@ -20,6 +22,12 @@ const CART_NONE := -2.0  # Not finished yet, no cart coming.
 ## For the info panel: seconds until a cart comes, or a CART_ state.
 ## Server writes it, replicated.
 @export var cart_left := CART_NONE
+
+## Most carts a storage keeps: its free one plus the ones bought.
+const MAX_CARTS := 5
+
+## Carts living here (free and bought). Server writes it, replicated.
+@export var cart_count := 0
 
 ## Server only: the timer for the next cart.
 var _cart_timer: SceneTreeTimer = null
@@ -37,7 +45,12 @@ func set_cart_state(state: float) -> void:
 
 
 func _process(_delta: float) -> void:
-	if _cart_timer == null or not multiplayer.is_server():
+	if not multiplayer.is_server():
+		return
+	var count := count_carts()
+	if count != cart_count:
+		cart_count = count
+	if _cart_timer == null:
 		return
 	var left := seconds_left(_cart_timer)
 	if left != cart_left:
@@ -53,6 +66,20 @@ func _ready() -> void:
 	super()
 
 
+## Server only: carts whose home this is.
+func count_carts() -> int:
+	var count := 0
+	for cart: Cart in get_tree().get_nodes_in_group("carts"):
+		if cart.home == self and cart.hp > 0 and not cart.is_queued_for_deletion():
+			count += 1
+	return count
+
+
+## True if another cart can be bought here.
+func can_buy_cart() -> bool:
+	return is_working() and cart_count < MAX_CARTS
+
+
 ## Server only.
 func store(type: ResourceNode.Type, amount: int) -> void:
 	if amount <= 0:
@@ -61,6 +88,19 @@ func store(type: ResourceNode.Type, amount: int) -> void:
 	s[type] += amount
 	stored = s
 	received.emit(owner_peer, type, amount)
+
+
+## Server only: removes up to `amount` of `type`, returns how much. The
+## stock goes down with it.
+func take(type: ResourceNode.Type, amount: int) -> int:
+	var removed := mini(amount, stored[type])
+	if removed <= 0:
+		return 0
+	var s := stored.duplicate()
+	s[type] -= removed
+	stored = s
+	taken.emit(owner_peer, type, removed)
+	return removed
 
 
 func label() -> String:
