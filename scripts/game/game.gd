@@ -120,6 +120,7 @@ var king_look_path := KingLook.SAVE_PATH
 
 
 func _ready() -> void:
+	add_to_group("game")
 	units.child_entered_tree.connect(_on_unit_added)
 	order_queue.name = "OrderQueue"
 	order_queue.game = self
@@ -301,6 +302,42 @@ func spend(peer_id: int, cost: PackedInt32Array) -> bool:
 			left -= taken
 	_send_stock(peer_id)
 	return true
+
+
+## Server only: a cart took goods out of a storage (for the forge).
+func _on_storage_taken(peer_id: int, type: ResourceNode.Type, amount: int) -> void:
+	if not _stock.has(peer_id):
+		return
+	_stock[peer_id][type] = maxi(_stock[peer_id][type] - amount, 0)
+	_send_stock(peer_id)
+
+
+## Server only: the highest gear tier `peer_id` may forge on `track`
+## (Gear.Track).
+func gear_tier(_peer_id: int, _track: int) -> int:
+	return Gear.BASE_TIER
+
+
+## Local: the highest gear tier this player may forge on `track`.
+func my_gear_tier(_track: int) -> int:
+	return Gear.BASE_TIER
+
+
+## Runs on the server. What one of the sender's forges makes: a Gear item
+## or Forge.AUTO. Items of a tier not unlocked are refused.
+@rpc("any_peer", "call_local", "reliable")
+func request_forge_order(building_name: String, item: int) -> void:
+	if not multiplayer.is_server():
+		return
+	var sender := multiplayer.get_remote_sender_id()
+	if sender == 0:
+		sender = 1
+	var forge := buildings.get_node_or_null(NodePath(building_name)) as Forge
+	if not is_active(sender) or forge == null or forge.owner_peer != sender or forge.is_queued_for_deletion():
+		return
+	if item != Forge.AUTO and not forge.can_make(item):
+		return
+	forge.order = item
 
 
 func _send_stock(peer_id: int) -> void:
@@ -1149,7 +1186,7 @@ func request_building_order(unit_names: PackedStringArray, building_name: String
 	for unit in _owned_units(unit_names):
 		var own := unit.owner_peer == building.owner_peer
 		if unit.has_method("command_pickup"):
-			if building is Camp:
+			if building is Camp or building is Forge or (building is Armoury and not own):
 				unit.command_pickup(building)
 			elif own and building is Storage:
 				unit.command_go_home()
@@ -1217,6 +1254,7 @@ func place_building(peer_id: int, type_id: int, origin: Vector2i, door_side := 0
 	building.destroyed.connect(_release_building.bind(building))
 	if building is Storage:
 		(building as Storage).received.connect(add_stock)
+		(building as Storage).taken.connect(_on_storage_taken)
 		building.completed.connect(_on_storage_completed.bind(building))
 	elif building is Producer:
 		building.completed.connect(_on_producer_completed.bind(building))
@@ -1263,13 +1301,22 @@ func _release_building(building: Building) -> void:
 			_send_stock(building.owner_peer)
 	elif building is Camp:
 		held = (building as Camp).stored
-	var total := 0
+	elif building is Forge:
+		held = (building as Forge).inputs
+	var gear := Gear.empty()
+	if building is Forge:
+		gear = (building as Forge).output
+	elif building is Armoury:
+		gear = (building as Armoury).gear
+	var total := Gear.total(gear)
 	for amount in held:
 		total += amount
 	if total > 0:
 		var pile: GoodsPile = PILE_SCENE.instantiate()
 		pile.position = building.centre()
-		pile.stored = held.duplicate()
+		if not held.is_empty():
+			pile.stored = held.duplicate()
+		pile.gear = gear.duplicate()
 		piles.add_child(pile, true)
 
 

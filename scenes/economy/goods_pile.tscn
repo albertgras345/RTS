@@ -9,6 +9,9 @@ properties/0/replication_mode = 0
 properties/1/path = NodePath(".:stored")
 properties/1/spawn = true
 properties/1/replication_mode = 2
+properties/2/path = NodePath(".:gear")
+properties/2/spawn = true
+properties/2/replication_mode = 2
 
 [node name="GoodsPile" type="Node2D"]
 script = ExtResource("1_pile")

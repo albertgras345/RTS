@@ -9,11 +9,21 @@ extends Unit
 ## wall has to be broken first. Goods piles on the ground (from a removed or
 ## destroyed storage or camp) are picked up the same way, by anyone's cart.
 ## Carts can't fight; enemies can destroy them.
+##
+## Gear: idle carts take turns between three jobs: hauling from camps (as
+## above), bringing the forge the wood, food and metal it still wants from
+## their storage, and taking finished gear from the forge to the nearest own
+## armoury. Gear has its own room (GEAR_CAPACITY items) and always goes to an
+## armoury; a right-click on an enemy armoury or any forge picks its gear up.
 
 const CART_HP := 150
 const CART_RADIUS := 11.0
 const CART_SPEED := 110.0
 const CAPACITY := 40
+## Items of gear a cart carries, besides its goods.
+const GEAR_CAPACITY := 10
+## A forge supply run only starts for at least this much (or all it wants).
+const MIN_SUPPLY := 10
 const LOAD_TIME := 1.0
 const UNLOAD_TIME := 1.0
 ## How often an idle cart looks for a camp with goods.
@@ -26,16 +36,28 @@ enum State { IDLE, TO_CAMP, LOADING, TO_STORAGE, UNLOADING, MANUAL }
 	set(value):
 		cargo = value
 		queue_redraw()
+## Gear per Gear item. Replicated.
+@export var gear_cargo := PackedInt32Array():
+	set(value):
+		gear_cargo = value
+		queue_redraw()
 
 ## Server only: the storage this cart belongs to.
 var home: Storage = null
 
 var _state := State.IDLE
 ## Where we load: a Camp or a GoodsPile (both have total, take, stored,
-## centre and interior_rect).
+## centre and interior_rect), our Storage (forge supply), or a Forge or
+## Armoury (gear).
 var _camp = null
 var _priority := false
 var _timer := 0.0
+## Forge supply run: the forge the goods go to, and what we take for it
+## from the storage (other carts subtract it from what the forge wants).
+var _dest: Forge = null
+var _want := PackedInt32Array()
+## Which job an idle cart tries first (see _choose_job).
+var _turn := 0
 
 
 func _ready() -> void:
@@ -44,6 +66,8 @@ func _ready() -> void:
 		var empty := PackedInt32Array()
 		empty.resize(ResourceNode.TYPE_NAMES.size())
 		cargo = empty
+	if gear_cargo.size() != Gear.count():
+		gear_cargo = Gear.empty()
 	super()
 
 
@@ -83,22 +107,44 @@ func load_total() -> int:
 	return sum
 
 
+func gear_total() -> int:
+	return Gear.total(gear_cargo)
+
+
 func state() -> State:
 	return _state
+
+
+## Server only: the forge this cart is supplying, or null.
+func supplying() -> Forge:
+	return _dest if is_instance_valid(_dest) else null
+
+
+## Server only: what this cart takes (or carries) to the forge it supplies.
+func supply_load() -> PackedInt32Array:
+	return _want
+
+
+func _drop_supply() -> void:
+	_dest = null
+	_want = PackedInt32Array()
 
 
 ## Server only: priority pickup from this camp (own or enemy). If the cart
 ## is full it unloads first.
 func command_pickup(camp) -> void:
 	_clear_orders()
+	_drop_supply()
 	_camp = camp
 	_priority = true
-	_state = State.TO_STORAGE if load_total() >= CAPACITY else State.TO_CAMP
+	var full := gear_total() >= GEAR_CAPACITY if _is_gear_source(camp) else load_total() >= CAPACITY
+	_state = State.TO_STORAGE if full else State.TO_CAMP
 
 
 ## Server only: drive home, unload and resume the loop.
 func command_go_home() -> void:
 	_clear_orders()
+	_drop_supply()
 	_camp = null
 	_priority = false
 	_state = State.TO_STORAGE if load_total() > 0 else State.IDLE
@@ -108,6 +154,7 @@ func command_go_home() -> void:
 
 ## Manual move: the cart drives there, then resumes its loop.
 func command_move(point: Vector2) -> void:
+	_drop_supply()
 	_camp = null
 	_priority = false
 	super(point)
@@ -140,10 +187,7 @@ func _server_tick(delta: float) -> bool:
 				_timer = IDLE_CHECK
 				if home == null:
 					return false  # Nowhere to take goods: wait for a storage.
-				_camp = _best_camp()
-				if _camp:
-					_state = State.TO_CAMP
-				elif load_total() > 0:
+				if not _choose_job() and _drop_target() != null:
 					_state = State.TO_STORAGE
 		State.TO_CAMP:
 			_to_camp_tick(delta)
@@ -155,26 +199,31 @@ func _server_tick(delta: float) -> bool:
 				_priority = false  # The priority pickup is done.
 				_state = State.TO_STORAGE
 		State.TO_STORAGE:
-			if not is_instance_valid(home):
-				_state = State.IDLE
-			elif not home.is_working():
+			var target := _drop_target()
+			if target == null:
 				_state = State.IDLE  # Broken storage: wait for repairs or another.
-			elif home.interior_rect().has_point(position):
+				_drop_supply()
+			elif target.interior_rect().has_point(position):
 				_state = State.UNLOADING
 				_timer = UNLOAD_TIME
 			else:
-				_walk_to(home.centre(), 2.0, delta)
+				_walk_to(target.centre(), 2.0, delta)
 		State.UNLOADING:
 			_timer -= delta
 			if _timer <= 0.0:
-				_unload()
-				_state = State.TO_CAMP if _priority and is_instance_valid(_camp) else State.IDLE
+				var target := _drop_target()
+				if target and target.interior_rect().has_point(position):
+					_unload_into(target)
+				if _drop_target() != null and target != _drop_target():
+					_state = State.TO_STORAGE  # Gear and goods go to different places.
+				else:
+					_state = State.TO_CAMP if _priority and is_instance_valid(_camp) else State.IDLE
 				_timer = 0.0
 	return true
 
 
 func _to_camp_tick(delta: float) -> void:
-	if not is_instance_valid(_camp) or _camp.is_queued_for_deletion() or (not _priority and _camp.total() == 0):
+	if not is_instance_valid(_camp) or _camp.is_queued_for_deletion() or (not _priority and _source_empty(_camp)):
 		_give_up()
 		return
 	var inside: Rect2 = _camp.interior_rect()
@@ -188,8 +237,143 @@ func _to_camp_tick(delta: float) -> void:
 func _give_up() -> void:
 	_camp = null
 	_priority = false
-	_state = State.TO_STORAGE if load_total() > 0 else State.IDLE
+	if load_total() == 0:
+		_drop_supply()
+	_state = State.TO_STORAGE if _drop_target() != null else State.IDLE
 	_timer = IDLE_CHECK
+
+
+## Sources a cart loads gear from (piles may hold both).
+static func _is_gear_source(source) -> bool:
+	return source is Forge or source is Armoury
+
+
+## Nothing left there for us.
+func _source_empty(source) -> bool:
+	if source is Storage:
+		return false  # A supply run: _load_from takes what is there.
+	if _is_gear_source(source):
+		return source.gear_total() == 0
+	return source.total() == 0
+
+
+## Picks the next job, taking turns: camps, forge supply, forge gear.
+## Returns false if there is nothing to do.
+func _choose_job() -> bool:
+	for i in 3:
+		var job := (_turn + i) % 3
+		var found := false
+		match job:
+			0:
+				var camp = _best_camp()
+				if camp:
+					_camp = camp
+					found = true
+			1:
+				found = _supply_job()
+			2:
+				found = _gear_job()
+		if found:
+			_turn = job + 1
+			_state = State.TO_CAMP
+			return true
+	return false
+
+
+## Forge supply: the own working forge that wants the most of what our
+## storage has. Only with an empty cart.
+func _supply_job() -> bool:
+	if load_total() > 0 or gear_total() > 0 or not is_instance_valid(home) or not home.is_working():
+		return false
+	var best: Forge = null
+	var best_want := PackedInt32Array()
+	for forge: Forge in get_tree().get_nodes_in_group("forges"):
+		if forge.owner_peer != owner_peer or not forge.is_working() or forge.is_queued_for_deletion():
+			continue
+		var need := forge.wants()
+		for cart: Cart in get_tree().get_nodes_in_group("carts"):
+			if cart != self and cart.supplying() == forge:
+				var load := cart.supply_load()
+				for type in mini(load.size(), need.size()):
+					need[type] = maxi(need[type] - load[type], 0)
+		# What the storage has of it, shared out in proportion if it is more
+		# than a load.
+		var want := PackedInt32Array()
+		want.resize(need.size())
+		var need_total := 0
+		var want_total := 0
+		for type in need.size():
+			want[type] = mini(need[type], home.stored[type])
+			need_total += need[type]
+			want_total += want[type]
+		if want_total > CAPACITY:
+			var scaled_total := 0
+			for type in want.size():
+				want[type] = want[type] * CAPACITY / want_total
+				scaled_total += want[type]
+			want_total = scaled_total
+		if want_total == 0 or (want_total < MIN_SUPPLY and want_total < need_total):
+			continue
+		if best == null or want_total > Gear.total(best_want):
+			best = forge
+			best_want = want
+	if best == null:
+		return false
+	_camp = home
+	_dest = best
+	_want = best_want
+	return true
+
+
+## Finished gear: the own forge holding the most that no other cart is
+## fetching, if we have an armoury to take it to. Only with an empty cart.
+func _gear_job() -> bool:
+	if load_total() > 0 or gear_total() > 0 or _nearest_armoury() == null:
+		return false
+	var best: Forge = null
+	for forge: Forge in get_tree().get_nodes_in_group("forges"):
+		if forge.owner_peer != owner_peer or not forge.is_complete or forge.gear_total() == 0 \
+				or forge.is_queued_for_deletion():
+			continue
+		var taken := false
+		for cart: Cart in get_tree().get_nodes_in_group("carts"):
+			if cart != self and cart._camp == forge:
+				taken = true
+		if not taken and (best == null or forge.gear_total() > best.gear_total()):
+			best = forge
+	if best == null:
+		return false
+	_camp = best
+	return true
+
+
+## Our nearest working armoury, or null.
+func _nearest_armoury() -> Armoury:
+	var best: Armoury = null
+	var best_dist := INF
+	for armoury: Armoury in get_tree().get_nodes_in_group("armouries"):
+		if armoury.owner_peer != owner_peer or not armoury.is_working() or armoury.is_queued_for_deletion():
+			continue
+		var dist := position.distance_squared_to(armoury.centre())
+		if dist < best_dist:
+			best = armoury
+			best_dist = dist
+	return best
+
+
+## Where what we carry goes: gear to an armoury, a supply run to its forge,
+## other goods home to the storage. Null if there is nowhere to take it.
+func _drop_target() -> Building:
+	if gear_total() > 0:
+		var armoury := _nearest_armoury()
+		if armoury:
+			return armoury
+	if load_total() > 0:
+		if is_instance_valid(_dest) and _dest.is_working() and not _dest.is_queued_for_deletion():
+			return _dest
+		if is_instance_valid(home) and home.is_working():
+			return home
+	return null
 
 
 ## Own finished camp holding the most goods, or null.
@@ -213,18 +397,39 @@ func _best_camp():
 	return best
 
 
-## Takes the biggest heaps first until full.
+## Takes the biggest heaps first until full. From our storage, only what
+## the forge we supply wants.
 func _load_from(camp) -> void:
 	if not is_instance_valid(camp) or camp.is_queued_for_deletion() \
 			or not camp.interior_rect().has_point(position):
 		return
+	if camp is GoodsPile or _is_gear_source(camp):
+		var gear_room := GEAR_CAPACITY - gear_total()
+		if gear_room > 0 and camp.gear_total() > 0:
+			var got: PackedInt32Array = camp.take_gear(gear_room)
+			var new_gear := gear_cargo.duplicate()
+			for item in got.size():
+				new_gear[item] += got[item]
+			gear_cargo = new_gear
+		if _is_gear_source(camp) or camp.is_queued_for_deletion():
+			return
 	var new_load := cargo.duplicate()
 	var space := CAPACITY - load_total()
-	while space > 0 and camp.total() > 0:
+	if camp is Storage:
+		for type in mini(_want.size(), new_load.size()):
+			var taken: int = camp.take(type as ResourceNode.Type, mini(_want[type], space))
+			new_load[type] += taken
+			space -= taken
+		_want = new_load.duplicate()  # What really comes, for the other carts.
+		cargo = new_load
+		return
+	while space > 0:
 		var type := 0
 		for t in camp.stored.size():
 			if camp.stored[t] > camp.stored[type]:
 				type = t
+		if camp.stored[type] <= 0:
+			break
 		var taken: int = camp.take(type as ResourceNode.Type, space)
 		new_load[type] += taken
 		space -= taken
@@ -246,14 +451,20 @@ func _find_new_home() -> Storage:
 	return best
 
 
-func _unload() -> void:
-	if not is_instance_valid(home):
+func _unload_into(target: Building) -> void:
+	if target is Armoury:
+		(target as Armoury).store_gear(gear_cargo)
+		gear_cargo = Gear.empty()
 		return
 	for type in cargo.size():
-		home.store(type as ResourceNode.Type, cargo[type])
+		if target is Forge:
+			(target as Forge).store(type as ResourceNode.Type, cargo[type])
+		elif target is Storage:
+			(target as Storage).store(type as ResourceNode.Type, cargo[type])
 	var empty := PackedInt32Array()
 	empty.resize(ResourceNode.TYPE_NAMES.size())
 	cargo = empty
+	_drop_supply()
 
 
 func _draw() -> void:
@@ -267,6 +478,8 @@ func _draw() -> void:
 		if cargo[type] > 0:
 			Sprites.draw_centred(self, Sprites.resource_icon(type), Vector2(x, 0), 0.0, Color.WHITE, 0.2)
 			x += 6.0
+	if gear_total() > 0:
+		draw_rect(Rect2(Vector2(x - 2.0, -2.0), Vector2(5, 5)), Color("b8bcc2"))
 	if selected:
 		draw_arc(Vector2.ZERO, radius() + 6.0, 0.0, TAU, 32, Color.WHITE, 2.0)
 	if hp < max_hp() or selected:
