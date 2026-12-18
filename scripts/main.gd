@@ -19,6 +19,7 @@ const BUILDING_PANEL_SCENE := preload("res://scenes/ui/building_panel.tscn")
 @onready var main_menu: CanvasLayer = $MainMenu
 @onready var pause_menu: CanvasLayer = $PauseMenu
 var debug_menu: CanvasLayer = preload("res://scenes/ui/debug_menu.tscn").instantiate()
+var unit_designer := UnitDesigner.new()
 var end_screen := EndScreen.new()
 
 
@@ -30,6 +31,17 @@ func _ready() -> void:
 	main_menu.play_requested.connect(func() -> void:
 		main_menu.hide()
 		lobby.show())
+	# Also added from code. Local only: designs are saved on this computer.
+	unit_designer.name = "UnitDesigner"
+	unit_designer.hide()
+	add_child(unit_designer)
+	main_menu.designer_requested.connect(func() -> void:
+		main_menu.hide()
+		unit_designer.reopen()
+		unit_designer.show())
+	unit_designer.closed.connect(func() -> void:
+		unit_designer.hide()
+		main_menu.show())
 	lobby.back_requested.connect(func() -> void:
 		lobby.hide()
 		main_menu.show())

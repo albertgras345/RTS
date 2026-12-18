@@ -95,6 +95,7 @@ func _start_match() -> void:
 	root.add_child(_main)
 	_game = _main.get_node("Game")
 	_game.match_ended.connect(func(won: bool) -> void: _results.append(won))
+	_game.king_look_path = "user://test_end_game_no_king_look.json"  # Not this computer's own king.
 	if root.get_node("Network").host(PORT) != OK:
 		_check(false, "could not host")
 	_main.get_node("Lobby").hide()

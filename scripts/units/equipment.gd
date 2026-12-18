@@ -162,6 +162,15 @@ static func tier(armor: Armor) -> int:
 	return ARMOR_STATS[armor]["tier"]
 
 
+static func tier_of_shield(shield: Shield) -> int:
+	return SHIELD_STATS[shield]["tier"]
+
+
+## The highest tier among the items of a loadout (0 = nothing needed).
+static func required_tier(weapon: Weapon, armor: Armor, shield: Shield) -> int:
+	return maxi(maxi(tier_of_weapon(weapon), tier(armor)), tier_of_shield(shield))
+
+
 static func maneuverability(armor: Armor) -> float:
 	return ARMOR_STATS[armor]["maneuverability"]
 
