@@ -169,6 +169,13 @@ func _add_player(peer_id: int) -> void:
 	_send_stock(peer_id)
 
 
+## Server only (debug menu): a unit for an existing player, or null.
+func spawn_for(peer_id: int, scene: PackedScene, pos: Vector2, loadout: Array = []) -> Unit:
+	if not _teams.has(peer_id):
+		return null
+	return _spawn_unit(scene, peer_id, _teams[peer_id], pos, loadout)
+
+
 ## `loadout` ([weapon, armour, shield, ...]) equips a troop before it spawns,
 ## so clients get it with the spawn.
 func _spawn_unit(scene: PackedScene, peer_id: int, team: int, pos: Vector2, loadout: Array = []) -> Unit:
@@ -190,6 +197,34 @@ func add_stock(peer_id: int, type: ResourceNode.Type, amount: int) -> void:
 		return
 	_stock[peer_id][type] += amount
 	_send_stock(peer_id)
+
+
+## Server only: the player's spendable stock (a copy).
+func stock_of(peer_id: int) -> PackedInt32Array:
+	return _stock[peer_id].duplicate() if _stock.has(peer_id) else PackedInt32Array()
+
+
+## Server only: takes `cost` out of the player's stock and out of their
+## storages (so a storage lost later doesn't take spent goods off again).
+## Returns false, taking nothing, if they can't afford it.
+func spend(peer_id: int, cost: PackedInt32Array) -> bool:
+	if not _stock.has(peer_id) or not Prices.can_afford(_stock[peer_id], cost):
+		return false
+	for type in cost.size():
+		_stock[peer_id][type] -= cost[type]
+		var left := cost[type]
+		for storage: Storage in get_tree().get_nodes_in_group("storages"):
+			if left <= 0:
+				break
+			if storage.owner_peer != peer_id or storage.stored[type] <= 0:
+				continue
+			var taken := mini(left, storage.stored[type])
+			var s := storage.stored.duplicate()
+			s[type] -= taken
+			storage.stored = s
+			left -= taken
+	_send_stock(peer_id)
+	return true
 
 
 func _send_stock(peer_id: int) -> void:
@@ -599,7 +634,7 @@ func _physics_process(_delta: float) -> void:
 ## while fewer than MAX_HORSES of its horses are riderless.
 func _run_stable(stable: Stable) -> void:
 	while is_inside_tree():
-		await get_tree().create_timer(Stable.BREED_TIME).timeout
+		await get_tree().create_timer(Stable.BREED_TIME * DebugSettings.timer_scale).timeout
 		if not is_instance_valid(stable) or not _teams.has(stable.owner_peer):
 			return
 		if not stable.is_working():
@@ -632,7 +667,7 @@ func request_gather(unit_names: PackedStringArray, resource_name: String) -> voi
 ## Server only: a storage was finished; its cart arrives 2 s later, in
 ## its centre.
 func _on_storage_completed(storage: Storage) -> void:
-	await get_tree().create_timer(CART_DELAY).timeout
+	await get_tree().create_timer(CART_DELAY * DebugSettings.timer_scale).timeout
 	if not is_instance_valid(storage) or not _teams.has(storage.owner_peer):
 		return
 	_spawn_cart(storage)
@@ -652,7 +687,7 @@ func _on_cart_exiting(cart: Cart) -> void:
 	var storage = cart.home
 	if cart.hp > 0 or not is_inside_tree() or not is_instance_valid(storage):
 		return  # Removed for another reason (its player left), or homeless.
-	await get_tree().create_timer(CART_RESPAWN).timeout
+	await get_tree().create_timer(CART_RESPAWN * DebugSettings.timer_scale).timeout
 	if not is_instance_valid(storage) or storage.is_queued_for_deletion() or not _teams.has(storage.owner_peer):
 		return
 	for unit in units.get_children():
@@ -673,7 +708,7 @@ func _on_producer_completed(producer: Producer) -> void:
 func _fill_slot(producer: Producer, slot: int, delay: float) -> void:
 	if not is_inside_tree():
 		return
-	await get_tree().create_timer(delay).timeout
+	await get_tree().create_timer(delay * DebugSettings.timer_scale).timeout
 	# Wait while the building is broken or its owner is at the population cap.
 	while is_instance_valid(producer) and _teams.has(producer.owner_peer) \
 			and (not producer.is_working() or pop_of(producer.owner_peer, producer.makes_troops())
@@ -741,7 +776,8 @@ func request_building_order(unit_names: PackedStringArray, building_name: String
 
 
 ## Runs on the server. Places a blueprint; the sender's selected workers
-## start building it. Everything is free for now.
+## start building it. It costs its Prices unless DebugSettings.free_buildings
+## (the default for now); a player who can't pay gets nothing.
 @rpc("any_peer", "call_local", "reliable")
 func request_place(type_id: int, origin: Vector2i, unit_names: PackedStringArray, door_side := 0) -> void:
 	if not multiplayer.is_server():
@@ -749,9 +785,14 @@ func request_place(type_id: int, origin: Vector2i, unit_names: PackedStringArray
 	var sender := multiplayer.get_remote_sender_id()
 	if sender == 0:
 		sender = 1
+	var cost := Prices.of_building(type_id)
+	if not DebugSettings.free_buildings and not Prices.can_afford(stock_of(sender), cost):
+		return
 	var building := place_building(sender, type_id, origin, door_side)
 	if building == null:
 		return
+	if not DebugSettings.free_buildings:
+		spend(sender, cost)
 	for unit in _owned_units(unit_names):
 		if unit is Worker:
 			(unit as Worker).command_build(building)
@@ -844,6 +885,8 @@ func _is_troop(unit: Unit) -> bool:
 ## the player begins with; every finished house adds its slots to the worker
 ## cap, every barracks to the troop cap. Removing or losing one lowers it.
 func pop_cap_of(peer_id: int, troops: bool) -> int:
+	if DebugSettings.no_pop_cap:
+		return 9999
 	var cap := BASE_TROOP_CAP if troops else BASE_WORKER_CAP
 	for building: Building in buildings.get_children():
 		if building is Producer and building.owner_peer == peer_id and building.is_complete \
