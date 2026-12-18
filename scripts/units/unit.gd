@@ -475,10 +475,13 @@ func _show_attack(target_position: Vector2) -> void:
 func _draw() -> void:
 	var colour := TEAM_COLOURS[team % TEAM_COLOURS.size()]
 	var r := radius()
-	# A team-coloured spot on the ground, then the sprite turned to `facing`.
+	# A team-coloured spot on the ground, then the sprite (horses turn to
+	# `facing`; people stay upright).
 	draw_circle(Vector2.ZERO, r, Color(colour, 0.35))
 	draw_arc(Vector2.ZERO, r, 0.0, TAU, 24, Color(colour, 0.8), 1.5)
-	Sprites.draw_centred(self, Sprites.unit_sprite(self), Vector2.ZERO, facing + Sprites.FACING_OFFSET, colour)
+	var path := Sprites.unit_sprite(self)
+	var angle := facing + Sprites.FACING_OFFSET if Sprites.turns_with_facing(path) else 0.0
+	Sprites.draw_centred(self, path, Vector2.ZERO, angle, colour)
 	if selected:
 		draw_arc(Vector2.ZERO, r + 5.0, 0.0, TAU, 32, Color.WHITE, 2.0)
 	_draw_extra()

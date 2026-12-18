@@ -11,6 +11,9 @@ const WORLD_SCALE := 0.5
 
 ## Sprites face up (-y); a unit's `facing` 0 points along +x.
 const FACING_OFFSET := PI / 2.0
+## Seen from straight above, so they turn with the unit. People are drawn
+## from the front and stay upright.
+const TURNING: Array[String] = ["units/horse", "units/rider", "units/cart"]
 
 static var _cache: Dictionary[String, Texture2D] = {}
 
@@ -23,6 +26,10 @@ static func texture(path: String) -> Texture2D:
 	var tex: Texture2D = load(file) if ResourceLoader.exists(file) else null
 	_cache[path] = tex
 	return tex
+
+
+static func turns_with_facing(path: String) -> bool:
+	return path in TURNING
 
 
 ## The team band of `path`, or null if it has none.
