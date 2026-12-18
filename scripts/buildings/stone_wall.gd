@@ -188,8 +188,8 @@ func label() -> String:
 	return "Stone wall"
 
 
-## Placeholder art: plain blocks (doors darker, with a bar), rubble where a
-## block fell, an outline for blueprint blocks.
+## Stone tiles (keep doors: an arched door tile), rubble where a block fell,
+## an outline for blueprint blocks.
 func _draw() -> void:
 	var cell := NavGrid.CELL
 	var team_colour := Unit.TEAM_COLOURS[team % Unit.TEAM_COLOURS.size()]
@@ -210,11 +210,7 @@ func _draw() -> void:
 				draw_rect(Rect2(rect.position + Vector2(1, rect.size.y - fill), Vector2(rect.size.x - 2, fill)),
 						Color(colour, 0.7))
 			continue
-		draw_rect(rect, colour)
-		draw_rect(rect, colour.darkened(0.25), false, 1.0)
-		if is_door(i):
-			var across := Vector2(0, 8) if is_horizontal() else Vector2(8, 0)
-			draw_line(rect.get_center() - across, rect.get_center() + across, Color("4f361f"), 2.0)
+		Sprites.draw_in_rect(self, "tiles/stone_door" if is_door(i) else "tiles/stone_wall", rect)
 		if hp < max_hp:
 			var ratio := float(hp) / max_hp
 			draw_rect(Rect2(rect.position + Vector2(2, 2), Vector2((cell - 4) * ratio, 3)),

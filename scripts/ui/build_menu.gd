@@ -33,8 +33,12 @@ func _make_button(id: int) -> Button:
 	var button := Button.new()
 	button.name = "Build%d" % id
 	button.focus_mode = Control.FOCUS_NONE
-	button.custom_minimum_size = Vector2(100, 40)
+	button.custom_minimum_size = Vector2(130, 40)
 	button.text = entry["name"]
+	var emblem := Sprites.emblem_of(entry["name"])
+	button.icon = Sprites.texture(emblem if emblem != "" else "icons/build")
+	button.add_theme_constant_override("icon_max_width", 24)
+	button.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	button.tooltip_text = "%s (%dx%d)  [%s]\nCost: %s" % [entry["name"], size.x, size.y,
 		hotkey_name(id), Prices.text(Prices.of_building(id))]
 	button.add_theme_font_size_override("font_size", 13)
@@ -46,7 +50,12 @@ func _make_button(id: int) -> Button:
 	button.pressed.connect(func() -> void: build_requested.emit(id))
 
 	var key := UiStyle.label(hotkey_name(id), 11, 0.6)
-	key.position = Vector2(5, 2)
+	# Top-right corner, clear of the icon.
+	key.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	key.offset_left = -50.0
+	key.offset_right = -4.0
+	key.offset_top = 1.0
+	key.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	button.add_child(key)
 	return button
 

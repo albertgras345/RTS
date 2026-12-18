@@ -274,7 +274,6 @@ func _nearest_camp() -> Camp:
 
 
 func _draw_extra() -> void:
-	# Light tunic dot marks a worker; a small square shows the load.
-	draw_circle(Vector2.ZERO, 3.0, Color("f2e6c9"))
+	# The load: a small icon of what it carries.
 	if carried_amount > 0:
-		draw_rect(Rect2(Vector2(4, 2), Vector2(7, 7)), ResourceNode.TYPE_COLOURS[carried_type])
+		Sprites.draw_centred(self, Sprites.resource_icon(carried_type), Vector2(8, 4), 0.0, Color.WHITE, 0.3)

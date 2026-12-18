@@ -38,7 +38,6 @@ func retaliates() -> bool:
 	return false
 
 
-## Placeholder until sprites: a plain circle with the word on it.
+## The horse sprite says it all.
 func _draw_extra() -> void:
-	var font := ThemeDB.fallback_font
-	draw_string(font, Vector2(-HORSE_RADIUS, 4.0), "horse", HORIZONTAL_ALIGNMENT_CENTER, HORSE_RADIUS * 2.0, 9)
+	pass

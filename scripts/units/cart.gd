@@ -258,19 +258,15 @@ func _unload() -> void:
 
 func _draw() -> void:
 	var colour := TEAM_COLOURS[team % TEAM_COLOURS.size()]
-	var body := Rect2(Vector2(-11, -7), Vector2(22, 14))
-	# Wheels, body, team-coloured rim.
-	for x: float in [-7.0, 7.0]:
-		draw_rect(Rect2(Vector2(x - 3, -10), Vector2(6, 3)), Color("2b2b2b"))
-		draw_rect(Rect2(Vector2(x - 3, 7), Vector2(6, 3)), Color("2b2b2b"))
-	draw_rect(body, Color("8a5a2b"))
-	draw_rect(body, colour, false, 2.0)
-	# Cargo: one small block per type carried.
+	draw_circle(Vector2.ZERO, radius(), Color(colour, 0.35))
+	draw_arc(Vector2.ZERO, radius(), 0.0, TAU, 24, Color(colour, 0.8), 1.5)
+	Sprites.draw_centred(self, "units/cart", Vector2.ZERO, facing + Sprites.FACING_OFFSET, colour)
+	# Cargo: one small icon per type carried.
 	var x := -8.0
 	for type in cargo.size():
 		if cargo[type] > 0:
-			draw_rect(Rect2(Vector2(x, -4), Vector2(4, 8)), ResourceNode.TYPE_COLOURS[type])
-			x += 5.0
+			Sprites.draw_centred(self, Sprites.resource_icon(type), Vector2(x, 0), 0.0, Color.WHITE, 0.2)
+			x += 6.0
 	if selected:
 		draw_arc(Vector2.ZERO, radius() + 6.0, 0.0, TAU, 32, Color.WHITE, 2.0)
 	if hp < max_hp() or selected:
