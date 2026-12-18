@@ -1,14 +1,17 @@
 extends SceneTree
 ## Fauna test: hosts a match (no clients) and checks wild animals.
 ## Run: godot --headless --path . -s tests/test_fauna.gd
-##  1. Fauna.plan: generated maps get deer, boars and wolves on free cells
-##     away from the bases, point-symmetric; the OPEN test map gets none.
+##  1. Fauna.plan: generated maps get deer, boars and wolves on open ground
+##     (no resource within Fauna.CLEARANCE) away from the bases, in tight
+##     herds, point-symmetric; the OPEN test map gets none.
 ##  2. Animals belong to nobody: troops don't attack deer on their own but
 ##     can be ordered to; troops do fight wolves on sight.
 ##  3. A deer runs from a troop that comes close.
 ##  4. A boar charges whoever hits it.
 ##  5. Wolves attack a troop in their territory, the whole pack.
 ##  6. A dead deer leaves a carcass (food); a dead wolf leaves none.
+##  7. A chased deer tires and stops after Animal.FLEE_BOUT.
+##  8. A wolf that can't reach its prey gives up after Animal.CHASE_TIME.
 
 const PORT := 17796
 ## Frames each behaviour gets (60 per second).
@@ -70,6 +73,13 @@ func _process(_delta: float) -> bool:
 			if elapsed < 5:
 				return false
 			_check_carcass()
+			_start_chase()
+			_next_stage()
+		4:
+			_keep_chasing()
+			if Engine.get_physics_frames() - _chase_start < int((Animal.CHASE_TIME + 0.5) * Engine.physics_ticks_per_second):
+				return false
+			_check_chase()
 			return _finish()
 	return false
 
@@ -87,8 +97,20 @@ func _check_plan() -> void:
 		_check(plan == Fauna.plan(map, 4242), "plan is the same for the same seed")
 		var per_species := [0, 0, 0]
 		var cells: Dictionary[Vector2i, int] = {}
+		var resource_cells: Dictionary[Vector2i, bool] = {}
+		for entry: Array in map.resources:
+			resource_cells[entry[1]] = true
 		for entry: Array in plan:
 			var cell: Vector2i = entry[1]
+			var centre: Vector2i = entry[3]
+			var clear := true
+			for dx in range(-Fauna.CLEARANCE, Fauna.CLEARANCE + 1):
+				for dy in range(-Fauna.CLEARANCE, Fauna.CLEARANCE + 1):
+					if resource_cells.has(cell + Vector2i(dx, dy)):
+						clear = false
+			_check(clear, "%s: animal on open ground, not in a forest or bush" % GameMap.NAMES[map_id])
+			var spread := (cell - centre).abs()
+			_check(maxi(spread.x, spread.y) <= 2, "%s: herd is tight" % GameMap.NAMES[map_id])
 			per_species[entry[0]] += 1
 			cells[cell] = entry[0]
 			_check(map.in_map(cell) and not map.is_blocked(cell), "%s: animal on a free cell" % GameMap.NAMES[map_id])
@@ -186,6 +208,40 @@ func _check_carcass() -> void:
 	_check(carcass.type == ResourceNode.Type.FOOD and carcass.amount == Animal.FOOD[Animal.Species.DEER],
 			"the carcass holds the deer's food")
 	_check(carcass.position.distance_to(_deer_spot) < 1.0, "the carcass lies where the deer fell")
+
+
+# 7-8. Deer tire, wolves give up. The troop is put next to each animal every
+# frame, so it is always close but out of reach.
+var _tired_deer: Animal
+var _chaser: Animal
+var _deer_troop: Unit
+var _wolf_troop: Unit
+var _deer_was_tired := false
+var _chase_start := 0
+
+
+func _start_chase() -> void:
+	_chase_start = Engine.get_physics_frames()
+	_tired_deer = _game.spawn_animal(Animal.Species.DEER, Vector2(1900, 1300), 11)
+	_deer_troop = _spawn_troop(Vector2(1840, 1300))
+	_chaser = _game.spawn_animal(Animal.Species.WOLF, Vector2(1900, 1900), 12)
+	_wolf_troop = _spawn_troop(Vector2(1990, 1900))
+
+
+func _keep_chasing() -> void:
+	if is_instance_valid(_tired_deer) and is_instance_valid(_deer_troop):
+		_deer_troop.position = _tired_deer.position + Vector2(-60, 0)
+		_deer_was_tired = _deer_was_tired or _tired_deer.is_tired()
+	if is_instance_valid(_chaser) and is_instance_valid(_wolf_troop):
+		_chaser.home = _chaser.position  # Only the chase timer can stop it, not the leash.
+		_wolf_troop.position = _chaser.position + Vector2(90, 0)
+		_wolf_troop.command_move(_wolf_troop.position)  # Don't fight back.
+
+
+func _check_chase() -> void:
+	_check(_deer_was_tired, "a chased deer tires and stops running")
+	_check(is_instance_valid(_chaser) and _chaser.is_giving_up() and _chaser.current_target() == null,
+			"a wolf gives up a chase it can't win")
 
 
 func _spawn_troop(pos: Vector2) -> Unit:
