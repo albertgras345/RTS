@@ -1,8 +1,8 @@
 class_name WallMenu
 extends CanvasLayer
-## Small panel at the bottom of the screen while one of our stone walls is
-## selected: the selected block's state and a "Door" button that turns that
-## block into a keep door.
+## Small panel at the bottom left of the screen, where the building panel
+## sits, while one of our stone walls is selected: the selected block's
+## state and a "Door" button that turns that block into a keep door.
 
 signal door_requested
 
@@ -18,9 +18,9 @@ var _door: Button
 
 func _ready() -> void:
 	_panel = PanelContainer.new()
-	_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
-	_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_panel.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
 	_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_panel.offset_left = 10.0
 	_panel.offset_bottom = -10.0
 	add_child(_panel)
 	var box := VBoxContainer.new()
