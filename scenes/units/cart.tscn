@@ -21,6 +21,15 @@ properties/4/replication_mode = 2
 properties/5/path = NodePath(".:gear_cargo")
 properties/5/spawn = true
 properties/5/replication_mode = 2
+properties/6/path = NodePath(".:job")
+properties/6/spawn = true
+properties/6/replication_mode = 2
+properties/7/path = NodePath(".:goods")
+properties/7/spawn = true
+properties/7/replication_mode = 2
+properties/8/path = NodePath(".:route")
+properties/8/spawn = true
+properties/8/replication_mode = 2
 
 [node name="Cart" type="Node2D"]
 script = ExtResource("1_cart")

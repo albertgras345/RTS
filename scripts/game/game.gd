@@ -601,7 +601,7 @@ func _unhandled_input(event: InputEvent) -> void:
 				overlay.clear()
 				_select(_drag_start, get_global_mouse_position(), mb.shift_pressed)
 		elif mb.button_index == MOUSE_BUTTON_RIGHT and mb.pressed:
-			_order(get_global_mouse_position(), mb.shift_pressed)
+			_order(get_global_mouse_position(), mb.shift_pressed, mb.ctrl_pressed)
 	elif event is InputEventMouseMotion and _dragging:
 		overlay.show_rect(_drag_start, get_global_mouse_position())
 
@@ -885,12 +885,18 @@ func request_remove(building_name: String, wall_block := -1) -> void:
 ## Right click: attack the enemy unit or enemy wall/door under the cursor,
 ## gather the resource under it, bring cargo into our camp, or just move.
 ## With Shift the order waits until the units finish their current ones.
-func _order(point: Vector2, queued := false) -> void:
+func _order(point: Vector2, queued := false, route := false) -> void:
 	var names := _selected_names()
 	if names.is_empty():
 		if is_instance_valid(_selected_building) and _selected_building.can_rally():
 			request_rally.rpc_id(1, _selected_building.name, point)
 		return
+	if route:
+		# Ctrl+right-click: an own camp or forge joins (or leaves) the carts' route.
+		var stop := _building_at(point)
+		if stop and stop.owner_peer == multiplayer.get_unique_id() and (stop is Camp or stop is Forge):
+			request_cart_route.rpc_id(1, names, stop.name)
+			return
 	var enemy := _enemy_at(point)
 	if enemy:
 		_send_order(&"request_attack", names, [enemy.name], queued)
@@ -1170,6 +1176,10 @@ func _on_cart_exiting(cart: Cart) -> void:
 	var storage = cart.home
 	if cart.hp > 0 or not is_inside_tree() or not is_instance_valid(storage):
 		return  # Removed for another reason (its player left), or homeless.
+	for unit in units.get_children():
+		if unit is Cart and unit != cart and unit.home == storage and unit.hp > 0 \
+				and not unit.is_queued_for_deletion():
+			return  # A bought cart still lives here: no free replacement.
 	var timer := get_tree().create_timer(CART_RESPAWN * DebugSettings.timer_scale)
 	storage.track_cart(timer)
 	await timer.timeout
@@ -1180,6 +1190,64 @@ func _on_cart_exiting(cart: Cart) -> void:
 			storage.set_cart_state(Storage.CART_OUT)
 			return  # Another cart moved in meanwhile.
 	_spawn_cart(storage)
+
+
+## Runs on the server. One of the sender's working storages buys another
+## cart (up to Storage.MAX_CARTS). Charged unless DebugSettings.free_buildings.
+@rpc("any_peer", "call_local", "reliable")
+func request_buy_cart(building_name: String) -> void:
+	if not multiplayer.is_server():
+		return
+	var sender := multiplayer.get_remote_sender_id()
+	if sender == 0:
+		sender = 1
+	var storage := buildings.get_node_or_null(NodePath(building_name)) as Storage
+	if not is_active(sender) or storage == null or storage.owner_peer != sender or storage.is_queued_for_deletion() \
+			or not storage.is_working() or storage.count_carts() >= Storage.MAX_CARTS:
+		return
+	if not DebugSettings.free_buildings and not spend(sender, Prices.of_cart()):
+		return
+	_spawn_cart(storage)
+
+
+## Runs on the server. Orders for the sender's selected carts: which jobs
+## (Cart.Job) and which goods (a ResourceNode.Type or Cart.ALL_GOODS).
+@rpc("any_peer", "call_local", "reliable")
+func request_cart_orders(unit_names: PackedStringArray, job: int, goods: int) -> void:
+	if not multiplayer.is_server():
+		return
+	for unit in _owned_units(unit_names):
+		if unit is Cart:
+			(unit as Cart).set_orders(job, goods)
+
+
+## Runs on the server. Adds one of the sender's camps or forges to the
+## selected carts' route, or takes it off if every one of them has it
+## already. An empty name clears the route.
+@rpc("any_peer", "call_local", "reliable")
+func request_cart_route(unit_names: PackedStringArray, building_name: String) -> void:
+	if not multiplayer.is_server():
+		return
+	var carts: Array[Cart] = []
+	for unit in _owned_units(unit_names):
+		if unit is Cart:
+			carts.append(unit as Cart)
+	if carts.is_empty():
+		return
+	if building_name == "":
+		for cart in carts:
+			cart.route = PackedStringArray()
+		return
+	var building := buildings.get_node_or_null(NodePath(building_name)) as Building
+	if building == null or building.owner_peer != carts[0].owner_peer or building.is_queued_for_deletion() \
+			or not (building is Camp or building is Forge):
+		return
+	var everyone_has := true
+	for cart in carts:
+		everyone_has = everyone_has and cart.route.has(building_name)
+	for cart in carts:
+		if cart.route.has(building_name) == everyone_has:
+			cart.toggle_route(building)
 
 
 ## Server only: a house, barracks or other producer was finished; fill its

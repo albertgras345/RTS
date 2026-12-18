@@ -15,6 +15,11 @@ extends Unit
 ## their storage, and taking finished gear from the forge to the nearest own
 ## armoury. Gear has its own room (GEAR_CAPACITY items) and always goes to an
 ## armoury; a right-click on an enemy armoury or any forge picks its gear up.
+##
+## Orders (the cart panel): `job` limits the jobs it takes turns at, `goods`
+## limits camp and pile hauling to one resource, and `route` (building names,
+## set with Ctrl+right-click) limits it to those camps and forges. A storage
+## can buy more carts (Storage.MAX_CARTS); bought ones share its jobs.
 
 const CART_HP := 150
 const CART_RADIUS := 11.0
@@ -30,6 +35,13 @@ const UNLOAD_TIME := 1.0
 const IDLE_CHECK := 1.0
 
 enum State { IDLE, TO_CAMP, LOADING, TO_STORAGE, UNLOADING, MANUAL }
+## Which jobs an idle cart takes turns at.
+enum Job { AUTO, CAMPS, FORGE }
+const JOB_NAMES: Array[String] = ["All jobs", "Camps only", "Forge only"]
+## `goods` value: every resource.
+const ALL_GOODS := -1
+## Most buildings a route can list.
+const MAX_ROUTE := 8
 
 ## Load per ResourceNode.Type. Replicated so every peer can draw it.
 @export var cargo := PackedInt32Array():
@@ -40,6 +52,16 @@ enum State { IDLE, TO_CAMP, LOADING, TO_STORAGE, UNLOADING, MANUAL }
 @export var gear_cargo := PackedInt32Array():
 	set(value):
 		gear_cargo = value
+		queue_redraw()
+
+## Orders, replicated so the cart panel shows them.
+@export var job := Job.AUTO
+## A ResourceNode.Type, or ALL_GOODS.
+@export var goods := ALL_GOODS
+## Names of the camps and forges this cart serves; empty = all of ours.
+@export var route := PackedStringArray():
+	set(value):
+		route = value
 		queue_redraw()
 
 ## Server only: the storage this cart belongs to.
@@ -130,6 +152,60 @@ func _drop_supply() -> void:
 	_want = PackedInt32Array()
 
 
+## Server only: new orders. Out-of-range values are ignored.
+func set_orders(new_job: int, new_goods: int) -> void:
+	if new_job >= 0 and new_job < Job.size():
+		job = new_job as Job
+	if new_goods == ALL_GOODS or (new_goods >= 0 and new_goods < ResourceNode.TYPE_NAMES.size()):
+		goods = new_goods
+
+
+## Server only: adds `building` to the route, or takes it off if it is
+## there. Returns false if the route is full.
+func toggle_route(building: Building) -> bool:
+	var names := route.duplicate()
+	var at := names.find(building.name)
+	if at >= 0:
+		names.remove_at(at)
+	elif names.size() >= MAX_ROUTE:
+		return false
+	else:
+		names.append(building.name)
+	route = names
+	return true
+
+
+## True if the route allows this camp, forge or pile.
+func serves(source) -> bool:
+	if route.is_empty():
+		return true
+	return source is Building and route.has(String(source.name))
+
+
+## How much of what we haul (all goods, or only `goods`) a camp or pile has.
+func haulable(source) -> int:
+	if goods == ALL_GOODS:
+		return source.total()
+	return source.stored[goods] if goods < source.stored.size() else 0
+
+
+## Server only: drops route names of buildings that are gone.
+func _prune_route() -> void:
+	if route.is_empty():
+		return
+	var alive := PackedStringArray()
+	for group in ["camps", "forges"]:
+		for building: Building in get_tree().get_nodes_in_group(group):
+			if route.has(String(building.name)) and not building.is_queued_for_deletion():
+				alive.append(building.name)
+	if alive.size() != route.size():
+		var kept := PackedStringArray()
+		for building_name in route:
+			if alive.has(building_name):
+				kept.append(building_name)
+		route = kept
+
+
 ## Server only: priority pickup from this camp (own or enemy). If the cart
 ## is full it unloads first.
 func command_pickup(camp) -> void:
@@ -187,6 +263,7 @@ func _server_tick(delta: float) -> bool:
 				_timer = IDLE_CHECK
 				if home == null:
 					return false  # Nowhere to take goods: wait for a storage.
+				_prune_route()
 				if not _choose_job() and _drop_target() != null:
 					_state = State.TO_STORAGE
 		State.TO_CAMP:
@@ -254,16 +331,18 @@ func _source_empty(source) -> bool:
 		return false  # A supply run: _load_from takes what is there.
 	if _is_gear_source(source):
 		return source.gear_total() == 0
-	return source.total() == 0
+	return haulable(source) == 0
 
 
 ## Picks the next job, taking turns: camps, forge supply, forge gear.
 ## Returns false if there is nothing to do.
 func _choose_job() -> bool:
 	for i in 3:
-		var job := (_turn + i) % 3
+		var kind := (_turn + i) % 3
+		if (job == Job.CAMPS and kind != 0) or (job == Job.FORGE and kind == 0):
+			continue
 		var found := false
-		match job:
+		match kind:
 			0:
 				var camp = _best_camp()
 				if camp:
@@ -274,7 +353,7 @@ func _choose_job() -> bool:
 			2:
 				found = _gear_job()
 		if found:
-			_turn = job + 1
+			_turn = kind + 1
 			_state = State.TO_CAMP
 			return true
 	return false
@@ -288,7 +367,8 @@ func _supply_job() -> bool:
 	var best: Forge = null
 	var best_want := PackedInt32Array()
 	for forge: Forge in get_tree().get_nodes_in_group("forges"):
-		if forge.owner_peer != owner_peer or not forge.is_working() or forge.is_queued_for_deletion():
+		if forge.owner_peer != owner_peer or not forge.is_working() or forge.is_queued_for_deletion() \
+				or not serves(forge):
 			continue
 		var need := forge.wants()
 		for cart: Cart in get_tree().get_nodes_in_group("carts"):
@@ -333,7 +413,7 @@ func _gear_job() -> bool:
 	var best: Forge = null
 	for forge: Forge in get_tree().get_nodes_in_group("forges"):
 		if forge.owner_peer != owner_peer or not forge.is_complete or forge.gear_total() == 0 \
-				or forge.is_queued_for_deletion():
+				or forge.is_queued_for_deletion() or not serves(forge):
 			continue
 		var taken := false
 		for cart: Cart in get_tree().get_nodes_in_group("carts"):
@@ -376,22 +456,21 @@ func _drop_target() -> Building:
 	return null
 
 
-## Own finished camp holding the most goods, or null.
-## The own camp holding the most; failing that, the nearest goods pile
-## close to our storage.
+## The own camp (on our route, if any) holding the most of what we haul;
+## failing that, without a route, the nearest goods pile close to our storage.
 func _best_camp():
 	var best = null
 	for camp: Camp in get_tree().get_nodes_in_group("camps"):
-		if camp.owner_peer != owner_peer or not camp.is_complete or camp.total() == 0:
+		if camp.owner_peer != owner_peer or not camp.is_complete or haulable(camp) == 0 or not serves(camp):
 			continue
-		if best == null or camp.total() > best.total():
+		if best == null or haulable(camp) > haulable(best):
 			best = camp
-	if best or not is_instance_valid(home):
+	if best or not is_instance_valid(home) or not route.is_empty():
 		return best
 	var best_dist := GoodsPile.AUTO_PICKUP_RANGE
 	for pile: GoodsPile in get_tree().get_nodes_in_group("piles"):
 		var dist := home.centre().distance_to(pile.position)
-		if pile.total() > 0 and not pile.is_queued_for_deletion() and dist < best_dist:
+		if haulable(pile) > 0 and not pile.is_queued_for_deletion() and dist < best_dist:
 			best = pile
 			best_dist = dist
 	return best
@@ -423,10 +502,12 @@ func _load_from(camp) -> void:
 		_want = new_load.duplicate()  # What really comes, for the other carts.
 		cargo = new_load
 		return
+	# A priority pickup takes everything; otherwise only the goods we haul.
+	var only := goods if not _priority else ALL_GOODS
 	while space > 0:
-		var type := 0
+		var type := 0 if only == ALL_GOODS else only
 		for t in camp.stored.size():
-			if camp.stored[t] > camp.stored[type]:
+			if only == ALL_GOODS and camp.stored[t] > camp.stored[type]:
 				type = t
 		if camp.stored[type] <= 0:
 			break
@@ -482,7 +563,18 @@ func _draw() -> void:
 		draw_rect(Rect2(Vector2(x - 2.0, -2.0), Vector2(5, 5)), Color("b8bcc2"))
 	if selected:
 		draw_arc(Vector2.ZERO, radius() + 6.0, 0.0, TAU, 32, Color.WHITE, 2.0)
+		_draw_route(colour)
 	if hp < max_hp() or selected:
 		_draw_health_bar()
 	if _flash_time > 0.0:
 		draw_line(Vector2.ZERO, to_local(_flash_to), Color(1, 0.95, 0.6), 2.0)
+
+
+## While selected: a faint line to each building on the route.
+func _draw_route(colour: Color) -> void:
+	if route.is_empty():
+		return
+	for group in ["camps", "forges"]:
+		for building: Building in get_tree().get_nodes_in_group(group):
+			if route.has(String(building.name)):
+				draw_line(Vector2.ZERO, to_local(building.centre()), Color(colour, 0.5), 1.5)
