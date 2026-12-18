@@ -1,0 +1,124 @@
+class_name Keeps
+extends Node2D
+## Finds keeps: areas a player has closed in with finished stone walls (see
+## StoneWall). Runs on every peer from replicated wall state, so nothing
+## about keeps is sent over the network. Draws "Keep" in each one.
+##
+## A keep stays a keep while its walls are breached: only removing a wall
+## (demolish, or destroying it) opens it.
+
+## Smallest inside, in cells, that counts as a keep.
+const MIN_CELLS := 4
+const REFRESH := 0.5
+
+## The Buildings node to look in. Set before adding to the tree.
+var buildings: Node
+## Last result of find(): see find().
+var keeps: Array[Dictionary] = []
+var _timer := 0.0
+
+
+func _process(delta: float) -> void:
+	_timer -= delta
+	if _timer > 0.0 or buildings == null:
+		return
+	_timer = REFRESH
+	keeps = find(buildings.get_children())
+	queue_redraw()
+
+
+## Every keep among `nodes` (buildings): one Dictionary per enclosed area
+## with "owner_peer", "cells" (Array[Vector2i], the inside), "rect" (Rect2i
+## around the inside) and "walls" (Array[StoneWall] that touch the inside).
+static func find(nodes: Array) -> Array[Dictionary]:
+	var walls_by_peer: Dictionary[int, Array] = {}
+	for node in nodes:
+		var wall := node as StoneWall
+		if wall and wall.is_complete and not wall.is_queued_for_deletion():
+			if not walls_by_peer.has(wall.owner_peer):
+				walls_by_peer[wall.owner_peer] = []
+			walls_by_peer[wall.owner_peer].append(wall)
+	var found: Array[Dictionary] = []
+	for peer: int in walls_by_peer:
+		found.append_array(_find_for(peer, walls_by_peer[peer]))
+	return found
+
+
+static func _find_for(peer: int, walls: Array) -> Array[Dictionary]:
+	var wall_at: Dictionary[Vector2i, StoneWall] = {}
+	for wall: StoneWall in walls:
+		for cell in wall.blocks():
+			wall_at[cell] = wall
+	# Flood the outside from the map's edge; whatever stays dry is inside.
+	var map := Rect2i(Vector2i.ZERO, NavGrid.SIZE)
+	var seen: Dictionary[Vector2i, bool] = {}
+	var queue: Array[Vector2i] = []
+	for x in NavGrid.SIZE.x:
+		queue.append(Vector2i(x, 0))
+		queue.append(Vector2i(x, NavGrid.SIZE.y - 1))
+	for y in NavGrid.SIZE.y:
+		queue.append(Vector2i(0, y))
+		queue.append(Vector2i(NavGrid.SIZE.x - 1, y))
+	_flood(queue, seen, wall_at, map)
+	var found: Array[Dictionary] = []
+	for x in NavGrid.SIZE.x:
+		for y in NavGrid.SIZE.y:
+			var start := Vector2i(x, y)
+			if seen.has(start) or wall_at.has(start):
+				continue
+			var before := seen.size()
+			var from: Array[Vector2i] = [start]
+			var area := _flood(from, seen, wall_at, map)
+			if seen.size() - before < MIN_CELLS:
+				continue
+			var rect := Rect2i(area[0], Vector2i.ONE)
+			var touching: Array[StoneWall] = []
+			for cell in area:
+				rect = rect.merge(Rect2i(cell, Vector2i.ONE))
+				for step: Vector2i in [Vector2i.LEFT, Vector2i.RIGHT, Vector2i.UP, Vector2i.DOWN]:
+					var wall: StoneWall = wall_at.get(cell + step)
+					if wall and wall not in touching:
+						touching.append(wall)
+			found.append({"owner_peer": peer, "cells": area, "rect": rect, "walls": touching})
+	return found
+
+
+## 4-way flood fill from `queue` over cells that aren't walls. Marks them
+## in `seen` and returns them.
+static func _flood(queue: Array[Vector2i], seen: Dictionary[Vector2i, bool],
+		wall_at: Dictionary[Vector2i, StoneWall], map: Rect2i) -> Array[Vector2i]:
+	var area: Array[Vector2i] = []
+	while not queue.is_empty():
+		var cell: Vector2i = queue.pop_back()
+		if seen.has(cell) or wall_at.has(cell) or not map.has_point(cell):
+			continue
+		seen[cell] = true
+		area.append(cell)
+		for step: Vector2i in [Vector2i.LEFT, Vector2i.RIGHT, Vector2i.UP, Vector2i.DOWN]:
+			queue.append(cell + step)
+	return area
+
+
+## Whether `wall` closes in one of the keeps found last time.
+func is_keep_wall(wall: StoneWall) -> bool:
+	for keep in keeps:
+		if wall in keep["walls"]:
+			return true
+	return false
+
+
+## Recomputes now instead of waiting for the next refresh (server checks).
+func refresh() -> void:
+	_timer = 0.0
+	keeps = find(buildings.get_children()) if buildings else []
+	queue_redraw()
+
+
+## Placeholder art: the word "Keep" near the top of each inside.
+func _draw() -> void:
+	var font := ThemeDB.fallback_font
+	for keep in keeps:
+		var rect: Rect2i = keep["rect"]
+		var area := Rect2(Vector2(rect.position) * NavGrid.CELL, Vector2(rect.size) * NavGrid.CELL)
+		draw_string(font, Vector2(area.position.x, area.position.y + 16), "Keep",
+				HORIZONTAL_ALIGNMENT_CENTER, area.size.x, 14, Color(1, 1, 1, 0.7))

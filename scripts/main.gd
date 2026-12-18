@@ -1,18 +1,25 @@
 extends Node
 ## Entry point: main menu -> lobby (host / join / vs AI) -> match. Esc in a
-## match opens the pause menu (surrender, exit).
+## match opens the pause menu (surrender, exit); F1 the debug menu.
 ##
 ## Quick testing: pass "--host", "--join" or "--ai" (host vs computer) as user arguments
 ## (Debug > Customize Run Instances, after the "--" separator) to skip the lobby.
+
+const MINIMAP_SCENE := preload("res://scenes/ui/minimap.tscn")
 
 @onready var game: Node2D = $Game
 @onready var lobby: CanvasLayer = $Lobby
 @onready var hud: CanvasLayer = $HUD
 @onready var main_menu: CanvasLayer = $MainMenu
 @onready var pause_menu: CanvasLayer = $PauseMenu
+var debug_menu: CanvasLayer = preload("res://scenes/ui/debug_menu.tscn").instantiate()
 
 
 func _ready() -> void:
+	# Added from code, not in main.tscn, to keep that file small. Same path
+	# on every peer, so its RPCs reach the server.
+	debug_menu.game = game
+	add_child(debug_menu, true)
 	main_menu.play_requested.connect(func() -> void:
 		main_menu.hide()
 		lobby.show())
@@ -27,7 +34,17 @@ func _ready() -> void:
 	game.stock_changed.connect(hud.show_stock)
 	game.pop_changed.connect(hud.show_pop)
 	hud.build_requested.connect(game.start_placing)
+	# Lives on the HUD layer so it shows and hides with the HUD.
+	var minimap: Minimap = MINIMAP_SCENE.instantiate()
+	minimap.game = game
+	hud.add_child(minimap)
 	game.worker_selected_changed.connect(hud.set_build_menu_visible)
+	var wall_menu := WallMenu.new()
+	wall_menu.name = "WallMenu"
+	wall_menu.selection = game.selected_building
+	wall_menu.keeps = game.keeps
+	wall_menu.door_requested.connect(game.add_keep_door)
+	add_child(wall_menu)
 	Network.joined_server.connect(_on_joined)
 	Network.connection_failed.connect(func() -> void: lobby.set_status("Could not connect."))
 	Network.server_closed.connect(_back_to_lobby)
