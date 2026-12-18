@@ -1,6 +1,7 @@
 class_name BuildingTypes
 ## What can be built: name, scene, size in cells, and (camps) the resource
-## it takes; producers also say what they make (see Producer). Everything is free for now. The index is the id sent over the
+## it takes; producers also say what they make (see Producer); walls are
+## dragged ("wall"). Everything is free for now. The index is the id sent over the
 ## network, so only append to this list.
 
 const CAMP_SCENE := preload("res://scenes/buildings/camp.tscn")
@@ -10,6 +11,9 @@ const WORKER_SCENE := preload("res://scenes/units/worker.tscn")
 const BARRACKS_SCENE := preload("res://scenes/buildings/barracks.tscn")
 const TROOP_SCENE := preload("res://scenes/units/unit.tscn")
 const STABLE_SCENE := preload("res://scenes/buildings/stable.tscn")
+const STONE_WALL_SCENE := preload("res://scenes/buildings/stone_wall.tscn")
+const CHURCH_SCENE := preload("res://scenes/buildings/church.tscn")
+const FORGE_SCENE := preload("res://scenes/buildings/forge.tscn")
 const CAMP_SIZE := Vector2i(4, 4)
 const STORAGE_SIZE := Vector2i(6, 6)
 
@@ -32,6 +36,14 @@ const LIST := [
 		"loadouts": [[Equipment.Weapon.NONE, Equipment.Armor.NONE, Equipment.Shield.NONE]]},
 	# One horse every 8 s while it has fewer than 5 riderless horses.
 	{"name": "Stable", "scene": STABLE_SCENE, "size": Vector2i(6, 6), "accepts": -1},
+	# Placeholders with no function yet: research (church), metal refining
+	# and weapons (forge).
+	{"name": "Church", "scene": CHURCH_SCENE, "size": Vector2i(6, 6), "accepts": -1},
+	{"name": "Forge", "scene": FORGE_SCENE, "size": Vector2i(5, 5), "accepts": -1},
+	# Dragged out to any length (see StoneWall); "size" is the ghost before
+	# the drag. A ring of them makes a keep.
+	{"name": "Stone wall", "scene": STONE_WALL_SCENE, "accepts": -1, "wall": true,
+		"size": Vector2i(StoneWall.DEFAULT_LENGTH, StoneWall.THICKNESS)},
 ]
 
 
@@ -39,13 +51,19 @@ static func size_of(id: int) -> Vector2i:
 	return LIST[id]["size"]
 
 
-## Server only: a blueprint of building `id`, not yet in the tree.
-static func instantiate(id: int, origin: Vector2i, peer_id: int, team: int) -> Building:
+## True for types placed by dragging a line (stone walls).
+static func is_wall(id: int) -> bool:
+	return id >= 0 and id < LIST.size() and LIST[id].get("wall", false)
+
+
+## Server only: a blueprint of building `id`, not yet in the tree. `size`
+## is only used by walls (their dragged footprint).
+static func instantiate(id: int, origin: Vector2i, peer_id: int, team: int, size := Vector2i.ZERO) -> Building:
 	var entry: Dictionary = LIST[id]
 	var building: Building = (entry["scene"] as PackedScene).instantiate()
 	building.owner_peer = peer_id
 	building.team = team
-	building.size_cells = entry["size"]
+	building.size_cells = size if is_wall(id) and size != Vector2i.ZERO else entry["size"]
 	building.position = Vector2(origin) * NavGrid.CELL
 	building.start_complete = false
 	if building is Camp:

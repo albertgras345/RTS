@@ -10,3 +10,7 @@ const MAX_HORSES := 5
 
 func label() -> String:
 	return "Stable"
+
+
+func can_rally() -> bool:
+	return true
