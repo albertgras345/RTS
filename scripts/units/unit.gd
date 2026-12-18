@@ -17,6 +17,10 @@ const MAX_HP := 80
 const ATTACK_RANGE := 48.0
 const ARRIVE_DISTANCE := 4.0
 const REPATH_INTERVAL := 0.5
+## A troop on foot stands still this long each time it attacks (the swing or
+## the shot), even if ordered to move; it walks on once it ends. Troops on
+## horseback attack on the move.
+const ATTACK_ROOT_TIME := 0.4
 ## Share of the overlap each of two still allies moves apart per frame: a
 ## gentle push, so a group that stops spreads out over a few frames.
 const ALLY_PUSH := 0.15
@@ -93,6 +97,8 @@ var _attack_block := -1
 var _target_ordered := false
 var _retarget_timer := 0.0
 var _cooldown := 0.0
+## Seconds left of standing still for the attack just made (ATTACK_ROOT_TIME).
+var _root_time := 0.0
 ## Damage below a whole hp point, kept for the next hit.
 var _damage_carry := 0.0
 ## Shield blocks and breaks. Seed it for repeatable fights (tests).
@@ -129,6 +135,7 @@ func _physics_process(delta: float) -> void:
 		return
 	_cooldown = maxf(_cooldown - delta, 0.0)
 	_repath_timer = maxf(_repath_timer - delta, 0.0)
+	_root_time = maxf(_root_time - delta, 0.0)
 
 	if not is_instance_valid(_attack_target) or _attack_target.is_queued_for_deletion():
 		_attack_target = null
@@ -140,6 +147,11 @@ func _physics_process(delta: float) -> void:
 	if _server_tick(delta):
 		_face(before)
 		_separate()
+		return
+	if _root_time > 0.0:
+		# Mid-attack on foot: stand still (not even pushed); orders wait
+		# until it ends.
+		_face(before)
 		return
 	_pick_target(delta)
 
@@ -432,6 +444,11 @@ func current_target() -> Unit:
 	return _attack_target if is_attacking() else null
 
 
+## Server only: standing still to finish an attack (on foot only).
+func is_rooted() -> bool:
+	return _root_time > 0.0
+
+
 ## Server only: between two attacks.
 func is_reloading() -> bool:
 	return _cooldown > 0.0
@@ -447,14 +464,23 @@ func is_enemy_of(other: Unit) -> bool:
 
 func _strike(target: Unit) -> void:
 	_cooldown = attack_cooldown()
+	_root()
 	_show_attack.rpc(target.position)
 	target.take_hit(self)
 
 
 func _strike_block(building: Building, index: int) -> void:
 	_cooldown = attack_cooldown()
+	_root()
 	_show_attack.rpc(building.block_centre(index))
 	building.damage_block(index, damage())
+
+
+## Troops on foot stop for the attack; riders keep going. Workers, carts and
+## animals aren't troops and keep moving as before.
+func _root() -> void:
+	if can_equip() and not mounted:
+		_root_time = minf(ATTACK_ROOT_TIME, attack_cooldown())
 
 
 ## Server only: walked this frame (see _walked).
