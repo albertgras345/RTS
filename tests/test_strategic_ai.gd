@@ -32,6 +32,8 @@ var _king_start := Vector2.ZERO
 var _stock_start := PackedInt32Array()
 var _moved := false
 var _defended := false
+## Where the host king stands; he stays there until the attack phase.
+var _host_king_home := Vector2.ZERO
 var _failures: PackedStringArray = []
 
 
@@ -41,6 +43,8 @@ func _process(_delta: float) -> bool:
 		_setup()
 		return false
 	var seconds := float(Engine.get_physics_frames() - _phase_start) / FPS * TIME_SCALE  # Game seconds.
+	if _phase < 2:
+		_hold_host_king()
 	match _phase:
 		0:
 			_paid = _paid or _game.stock_of(_ai.peer_id) != _stock_start
@@ -87,6 +91,7 @@ func _setup() -> void:
 	for type in ResourceNode.TYPE_NAMES.size():
 		_game.add_stock(_ai.peer_id, type, 3000)
 	_stock_start = _game.stock_of(_ai.peer_id)
+	_host_king_home = _king(1).position
 	# The host is only a king to aim at: no army to fight back, no workers.
 	for unit: Unit in _game.units.get_children():
 		if unit.owner_peer == 1 and not unit is King:
@@ -135,6 +140,15 @@ func _start_king_phase() -> void:
 	troop.process_mode = Node.PROCESS_MODE_DISABLED  # A target dummy.
 	_intruder = troop
 	_next()
+
+
+## The host king would chase AI workers that pass by (their first camps
+## are near the host on the plain map) all the way into the AI base and die
+## there, ending the match. Until the attack phase he holds his ground.
+func _hold_host_king() -> void:
+	var king := _king(1)
+	if king and king.is_attacking():
+		king.command_move(_host_king_home)
 
 
 func _next() -> void:
