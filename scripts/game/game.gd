@@ -296,6 +296,19 @@ func add_stock(peer_id: int, type: ResourceNode.Type, amount: int) -> void:
 	_send_stock(peer_id)
 
 
+## Server only: the part of `peer_id`'s stock of `type` that sits in none
+## of their storages (the starting stock, mostly). Carts can still take it
+## from a storage for the forge (see Storage.take).
+func unbanked(peer_id: int, type: int) -> int:
+	if not _stock.has(peer_id):
+		return 0
+	var left: int = _stock[peer_id][type]
+	for storage: Storage in get_tree().get_nodes_in_group("storages"):
+		if storage.owner_peer == peer_id:
+			left -= storage.stored[type]
+	return maxi(left, 0)
+
+
 ## Server only: the player's spendable stock (a copy).
 func stock_of(peer_id: int) -> PackedInt32Array:
 	return _stock[peer_id].duplicate() if _stock.has(peer_id) else PackedInt32Array()
