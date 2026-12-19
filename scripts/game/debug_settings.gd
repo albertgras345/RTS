@@ -3,11 +3,10 @@ class_name DebugSettings
 ## values are the ones that count; the menu copies them to every peer so
 ## each screen shows the same. Only debug builds (the editor) accept changes.
 
-## Buildings cost nothing (Prices are not charged). On by default until the
-## economy is balanced.
-static var free_buildings := true
+## Buildings, carts and units cost nothing (Prices are not charged).
+static var free_buildings := false
 ## Upgrades (church research) cost nothing.
-static var free_upgrades := true
+static var free_upgrades := false
 ## Population caps are ignored.
 static var no_pop_cap := false
 ## Multiplies build and production times (block building, house, barracks,
@@ -15,6 +14,13 @@ static var no_pop_cap := false
 static var timer_scale := 1.0
 ## Engine.time_scale on every peer: the whole game runs faster or slower.
 static var game_speed := 1.0
+
+
+## What a new match starts with (Reset settings).
+const DEFAULTS := {
+	"free_buildings": false, "free_upgrades": false,
+	"no_pop_cap": false, "timer_scale": 1.0, "game_speed": 1.0,
+}
 
 
 static func to_dict() -> Dictionary:
@@ -44,5 +50,4 @@ static func apply(values: Dictionary) -> bool:
 
 ## Back to the defaults (new test runs start clean).
 static func reset() -> void:
-	apply({"free_buildings": true, "free_upgrades": true, "no_pop_cap": false,
-		"timer_scale": 1.0, "game_speed": 1.0})
+	apply(DEFAULTS)

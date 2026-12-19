@@ -212,7 +212,7 @@ static func slot_lines(producer: Producer) -> PackedStringArray:
 		if value == Producer.SLOT_ALIVE:
 			text = "out"
 		elif value == Producer.SLOT_WAITING:
-			text = "waiting for repair" if not producer.is_working() else "waiting: population cap"
+			text = "waiting for repair" if not producer.is_working() else "waiting: population cap or goods"
 		elif value == Producer.SLOT_IDLE or not producer.is_complete:
 			text = "starts when finished"
 		else:

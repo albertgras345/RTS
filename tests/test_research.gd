@@ -62,6 +62,7 @@ func _process(delta: float) -> bool:
 			_check(_forge.order == Forge.AUTO, "sword refused before research")
 			# 1. Order of tiers, and paying.
 			DebugSettings.free_upgrades = false  # After the match start reset the settings.
+			_game._stock[1] = PackedInt32Array([0, 0, 0, 0])  # Spend the starting stock.
 			_game.request_research(_church.name, STEEL)
 			_check(_church.researching == Research.NONE, "steel refused before iron")
 			_game.request_research(_church.name, IRON)

@@ -27,7 +27,7 @@ Realistic medieval. No magic or fantasy creatures. Placeholder art is drawn in c
 
 ## Debug menu (F1)
 
-Debug builds only (the editor); the server refuses requests otherwise. Settings are shared by the whole match (`DebugSettings`): free buildings (default on), free upgrades (church research), no population cap, build/production timer scale (block building, houses, barracks, stable, carts), game speed (`Engine.time_scale` on every peer). Buttons: +100 / +1000 of each resource, finish my buildings, spawn 5 workers / 5 troops (sword, mail, shield) at the screen centre, reset settings.
+Debug builds only (the editor); the server refuses requests otherwise. Settings are shared by the whole match (`DebugSettings`): free buildings (buildings, carts and units; default off), free upgrades (church research; default off), no population cap, build/production timer scale (block building, houses, barracks, stable, carts), game speed (`Engine.time_scale` on every peer). Buttons: +100 / +1000 of each resource, finish my buildings, spawn 5 workers / 5 troops (sword, mail, shield) at the screen centre, reset settings.
 - Buildings are prefabs (a fixed shape of blocks per type) placed pick-and-place on the grid. The ghost is green if it fits: inside the map, one free cell from other buildings, no resource inside.
 - Placing creates a **blueprint**. Workers selected when you place it (or sent with right-click) build it **block by block** (0.5 s per block for one worker). Each block fills up and becomes solid when done, and anyone standing in it is moved out. The same order repairs damaged or broken blocks.
 - When a camp is finished, the workers who built it start gathering that camp's resource.
@@ -52,6 +52,33 @@ Buildings are **walled enclosures**, not solid blocks: a rectangle of wall block
 - Your stone walls may touch each other (other buildings still need a free cell). A drag that starts or ends on one of your walls is shortened to join it.
 - **Keep**: when your finished stone walls close an area (at least 4 cells inside), it becomes a keep, labelled "Keep", with a floor (placeholder: a plain muted colour picked from where the keep is, the same on every peer). Any building can be built inside. It stays a keep while breached; removing a wall or a block opens it.
 - **Keep door**: click a block of a keep wall, then "Door" in the menu at the bottom. That whole 2 x 2 block becomes a door, drawn as the regular building door scaled up: your units pass, enemies must break it. A door block has 600 hp. A wall can have several doors.
+
+## Costs
+
+Everything is paid for (`Prices`), out of the player's **stock**: what has reached a storage, plus the **starting stock** every player begins with (wood 400, stone 150, food 200, metal 60). The starting stock sits in no building, so it can't be stolen or lost; spending takes goods out of the storages first.
+
+- **Buildings** are paid when the blueprint is placed (`Game.buy_building`, used by players and the AI). Cancelling gives nothing back. Stone walls cost 20 stone **per block**.
+- **Units** are paid when they come out: villager 10 wood + 30 food, troop 15 wood + 40 food + 5 metal (naked: gear is forged), horse 40 food. A slot that can't be paid waits ("waiting: population cap or goods") and tries again every second.
+- **Carts**: each storage's first cart is free; extra carts cost 60 wood + 20 food.
+- **Research** costs its topic's price when it starts (table under Research).
+- The debug menu's "Free buildings" (buildings, carts, units) and "Free upgrades" (research) switch prices off for testing.
+
+Balance intent: the starting stock pays for the four camps and the first storage with a little to spare, so the opening is a choice of order, not a wait. Units cost food, so a food camp (or a tannery) is what keeps an army coming; metal gates troops only lightly and gear heavily.
+
+| Building | Wood | Stone | Food | Metal |
+|----------|------|-------|------|-------|
+| Lumber camp, quarry | 50 | | | |
+| Mine | 60 | 20 | | |
+| Food gatherer | 40 | | | |
+| Storage | 100 | 50 | | |
+| House | 60 | 20 | | |
+| Barracks | 120 | 80 | | 20 |
+| Stable | 120 | 40 | 50 | |
+| Church | 150 | 120 | | |
+| Forge | 80 | 60 | | 30 |
+| Armoury | 80 | 40 | | |
+| Tannery | 70 | 20 | | |
+| Stone wall (per block) | | 20 | | |
 
 ## Economy (logistics chain)
 
@@ -86,7 +113,7 @@ Food stands in for cloth and leather for now. Times follow the debug timer scale
 
 **Troops fetch their gear.** Barracks troops still come out with nothing. Each barracks has a **Gear** setting in its info panel: weapon, armour, shield (a two-handed weapon and a shield can't go together). With one set, each new troop first walks into the nearest own armoury that has some of it, takes every piece it lacks that is there, hands back what that replaces, and then goes to the rally point. Troops that didn't get everything go back by themselves once an armoury has the rest, as long as their player hasn't given them an order. Right-clicking your armoury with barracks troops selected sends them for their barracks' gear too.
 
-**Research (church).** *Implemented.* Gear tiers come in two tracks: weapons, and armour (shields go with armour). Tier 1 (axe, spear, bow, gambeson, hardened leather) can be forged from the start; the church unlocks the rest, one topic at a time, from its info panel. Only the next tier of a track is offered. A topic is paid when it starts (unless "Free upgrades" is on in the debug menu, the default for now), pauses while the church is broken and is lost with the church. Two churches can research the two tracks at once.
+**Research (church).** *Implemented.* Gear tiers come in two tracks: weapons, and armour (shields go with armour). Tier 1 (axe, spear, bow, gambeson, hardened leather) can be forged from the start; the church unlocks the rest, one topic at a time, from its info panel. Only the next tier of a track is offered. A topic is paid when it starts (unless "Free upgrades" is on in the debug menu), pauses while the church is broken and is lost with the church. Two churches can research the two tracks at once.
 
 | Topic | Unlocks | Wood | Food | Metal | Time |
 |-------|---------|------|------|-------|------|
