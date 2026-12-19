@@ -13,7 +13,9 @@ extends Node2D
 ## When is an order finished? When the unit is idle (Unit.is_idle()); a cart
 ## when it is back to IDLE. Gathering never ends while there is wood (or
 ## stone...) nearby, so a queued gather is the last thing the worker does
-## until the resource runs out. A shift order given to a unit already in an
+## until the resource runs out. A worker that started gathering on its own
+## after finishing a camp counts as done, so its queued buildings come first.
+## A shift order given to a unit already in an
 ## endless job (a gathering worker, a cart on its rounds) starts at once.
 ## Any order without Shift clears the unit's queue (see Game._owned_units).
 ##
@@ -223,6 +225,8 @@ func _is_done(unit: Unit) -> bool:
 		return false
 	if unit is Cart:
 		return (unit as Cart).state() == Cart.State.IDLE
+	if unit is Worker and (unit as Worker).is_auto_gathering():
+		return true
 	return unit.is_idle()
 
 
