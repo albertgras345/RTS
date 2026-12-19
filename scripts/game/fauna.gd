@@ -16,6 +16,10 @@ extends RefCounted
 
 ## Groups per half map on a small map (96 x 96 tiles); bigger maps get more.
 ## Cells here are map tiles (GameMap.TILE_CELLS nav cells each).
+# Grid maths here works in whole cells: every "/" between integers is
+# meant to round down.
+@warning_ignore_start("integer_division")
+
 const DEER_HERDS := 3
 const BOAR_GROUPS := 2
 const WOLF_PACKS := 1

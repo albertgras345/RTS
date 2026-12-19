@@ -330,8 +330,11 @@ func _build_block_list() -> void:
 	_blocks.clear()
 	var o := origin_cell()
 	# Counted in blocks, then turned into cells.
+	@warning_ignore_start("integer_division")
 	var w := size_cells.x / WALL_BLOCK
 	var h := size_cells.y / WALL_BLOCK
+	var mid := Vector2i(w / 2, h / 2)  # Door block in the middle of its side.
+	@warning_ignore_restore("integer_division")
 	var ring: Array[Vector2i] = []
 	for x in w:                       # top, left to right
 		ring.append(Vector2i(x, 0))
@@ -344,13 +347,13 @@ func _build_block_list() -> void:
 	var door: Vector2i
 	match door_side:
 		Side.LEFT:
-			door = Vector2i(0, h / 2)
+			door = Vector2i(0, mid.y)
 		Side.TOP:
-			door = Vector2i(w / 2, 0)
+			door = Vector2i(mid.x, 0)
 		Side.RIGHT:
-			door = Vector2i(w - 1, h / 2)
+			door = Vector2i(w - 1, mid.y)
 		_:
-			door = Vector2i(w / 2, h - 1)
+			door = Vector2i(mid.x, h - 1)
 	_door_index = ring.find(door)
 	for block in ring:
 		_blocks.append(o + block * WALL_BLOCK)
@@ -383,6 +386,7 @@ func _nav() -> NavGrid:
 func _draw() -> void:
 	var cell := NavGrid.CELL * WALL_BLOCK  # One wall block.
 	var team_colour := Unit.TEAM_COLOURS[team % Unit.TEAM_COLOURS.size()]
+	@warning_ignore("integer_division")
 	var blocks_size := size_cells / WALL_BLOCK
 	var inner := Rect2(Vector2.ONE * cell, Vector2(blocks_size - Vector2i(2, 2)) * cell)
 	var floor_tint := Color(1, 1, 1, 0.45 if is_complete else 0.15)

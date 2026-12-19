@@ -23,6 +23,10 @@ extends RefCounted
 ## mirror sites count when checking distances. Only the map's integer
 ## random generator is used, so every peer places exactly the same nodes.
 
+# Grid maths here works in whole cells: every "/" between integers is
+# meant to round down.
+@warning_ignore_start("integer_division")
+
 enum Kind { FOREST, GROVE, BERRIES, STONE, METAL }
 
 ## Per kind: resource type, nodes per cluster on a small map [min, max],
@@ -278,17 +282,17 @@ func _shape(kind: Kind, centre: Vector2i, count: int, base: int) -> Array[Vector
 	var start := Vector2i(-1, -1)
 	for dy in range(-reach, reach + 1):
 		for dx in range(-reach, reach + 1):
-			var cell := centre + Vector2i(dx, dy)
-			if not _allowed(cell, kind, base, group):
+			var here := centre + Vector2i(dx, dy)
+			if not _allowed(here, kind, base, group):
 				continue
-			var value := _noise_at(noise, cell - origin, spec["lattice"]) * rough / 1000
+			var value := _noise_at(noise, here - origin, spec["lattice"]) * rough / 1000
 			var nearest := 1 << 40
 			for lobe: Array in lobes:
-				nearest = mini(nearest, _ellipse(cell - (lobe[0] as Vector2i), lobe[1], lobe[2], lobe[3]))
+				nearest = mini(nearest, _ellipse(here - (lobe[0] as Vector2i), lobe[1], lobe[2], lobe[3]))
 			value += mini(nearest, 1 << 20)
-			field[cell] = value
+			field[here] = value
 			if start.x < 0 or value < field[start]:
-				start = cell
+				start = here
 	if start.x < 0:
 		return []
 	# Grow from the lowest cell, always taking the lowest cell next to the

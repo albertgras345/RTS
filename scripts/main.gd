@@ -52,23 +52,20 @@ func _ready() -> void:
 	lobby.join_requested.connect(_join)
 	game.stock_changed.connect(hud.show_stock)
 	game.pop_changed.connect(hud.show_pop)
-	hud.build_requested.connect(game.start_placing)
 	hud.set_units_root(game.units)
 	# Lives on the HUD layer so it shows and hides with the HUD.
 	var minimap: Minimap = MINIMAP_SCENE.instantiate()
 	minimap.game = game
 	hud.add_child(minimap)
-	game.worker_selected_changed.connect(hud.set_build_menu_visible)
+	var command_card := CommandCard.new()
+	command_card.game = game
+	hud.add_child(command_card)
+	game.camera.is_key_claimed = command_card.claims_key
 	var building_panel: BuildingPanel = BUILDING_PANEL_SCENE.instantiate()
 	add_child(building_panel)
 	move_child(building_panel, hud.get_index() + 1)  # Under the pause menu.
 	game.building_selected_changed.connect(building_panel.show_building)
-	var wall_menu := WallMenu.new()
-	wall_menu.name = "WallMenu"
-	wall_menu.selection = game.selected_building
-	wall_menu.keeps = game.keeps
-	wall_menu.door_requested.connect(game.add_keep_door)
-	add_child(wall_menu)
+	game.inspected_changed.connect(building_panel.show_inspected)
 	end_screen.name = "EndScreen"
 	add_child(end_screen)
 	end_screen.return_requested.connect(_return_to_menu)
