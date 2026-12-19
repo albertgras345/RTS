@@ -35,6 +35,7 @@ func _ready() -> void:
 
 ## Carcasses in the queue.
 func queued() -> int:
+	@warning_ignore("integer_division")
 	return queue.size() / 2
 
 

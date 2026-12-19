@@ -1,15 +1,14 @@
+class_name UnitPanel
 extends PanelContainer
 ## Bottom-left panel for the selected units. One unit: a big portrait with
 ## its name and HP below it, and the equipment of a troop. A group: one small
 ## portrait per kind of unit, with how many of that kind are selected in its
 ## bottom-right corner; clicking one keeps only that kind selected,
 ## Shift + click drops that kind. A stats popup shows while the mouse is over
-## a portrait, and the build menu while one of our workers is selected.
+## a portrait. What the selection can do is on the command card.
 ##
 ## Local only: it reads the selection every frame and changes only which of
 ## our units are selected (which is local too).
-
-signal build_requested(type_id: int)
 
 const POPUP_GAP := 8.0
 ## Side of a kind's portrait in a group selection.
@@ -18,7 +17,6 @@ const COUNT_COLOUR := Color("f0e6d2")
 
 ## The node that holds every unit (Game/Units). Set by the HUD.
 var units_root: Node = null
-var _build_menu_wanted := false
 ## The unit the portrait shows (first of the selection), or null.
 var _shown: Unit = null
 ## A group selection split by kind: [kind name, Array[Unit]] per portrait
@@ -37,7 +35,6 @@ var _popup_unit: Unit = null
 @onready var weapon_slot: Label = %WeaponSlot
 @onready var armor_slot: Label = %ArmorSlot
 @onready var shield_slot: Label = %ShieldSlot
-@onready var build_menu: VBoxContainer = %BuildMenu
 @onready var stats_popup: PanelContainer = %StatsPopup
 @onready var stats_label: Label = %Stats
 
@@ -52,18 +49,10 @@ func _ready() -> void:
 		slot.add_theme_stylebox_override("normal", style)
 		slot.draw.connect(_draw_slot_icon.bind(slot))
 	portrait.draw.connect(_draw_portrait)
-	build_menu.build_requested.connect(build_requested.emit)
 	portrait.mouse_entered.connect(func() -> void: _show_stats(_shown))
 	portrait.mouse_exited.connect(stats_popup.hide)
 	stats_popup.hide()
-	build_menu.hide()
 	hide()
-
-
-## Called by the HUD whenever the game says a worker of ours is (or is no
-## longer) selected.
-func set_build_menu_visible(show_menu: bool) -> void:
-	_build_menu_wanted = show_menu
 
 
 func _process(_delta: float) -> void:
@@ -85,21 +74,15 @@ func _fit() -> void:
 func refresh() -> void:
 	var selection := selected_units()
 	_shown = selection[0] if not selection.is_empty() else null
-	build_menu.visible = _build_menu_wanted
-	visible = _shown != null or _build_menu_wanted
+	visible = _shown != null
 	if not visible:
 		stats_popup.hide()
 		return
 	var is_group := selection.size() > 1
 	_kinds = UnitKinds.group(selection) if is_group else []
 	_update_tiles()
-	portrait.visible = _shown != null and not is_group
+	portrait.visible = not is_group
 	group_label.visible = not is_group
-	if _shown == null:
-		name_label.text = ""
-		group_label.text = ""
-		equipment.hide()
-		return
 	if is_group:
 		name_label.text = "%d selected" % selection.size()
 	else:

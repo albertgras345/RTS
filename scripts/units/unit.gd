@@ -587,11 +587,11 @@ func _draw_extra() -> void:
 ## Draws a troop on foot with this loadout exactly as a match shows it,
 ## centred on `at` and `zoom` times bigger. The unit designer's preview uses
 ## it, so what you design is what you get.
-static func draw_troop(canvas: CanvasItem, at: Vector2, zoom: float, weapon: Equipment.Weapon,
-		armor: Equipment.Armor, shield: Equipment.Shield, team_colour: Color, facing_ := 0.0) -> void:
+static func draw_troop(canvas: CanvasItem, at: Vector2, zoom: float, weapon_: Equipment.Weapon,
+		armor_: Equipment.Armor, shield_: Equipment.Shield, team_colour: Color, facing_ := 0.0) -> void:
 	draw_spot(canvas, at, zoom, RADIUS, team_colour)
-	Sprites.draw_centred(canvas, Sprites.troop_sprite(weapon), at, 0.0, team_colour, zoom)
-	draw_gear(canvas, at, zoom, RADIUS, armor, shield, facing_, team_colour)
+	Sprites.draw_centred(canvas, Sprites.troop_sprite(weapon_), at, 0.0, team_colour, zoom)
+	draw_gear(canvas, at, zoom, RADIUS, armor_, shield_, facing_, team_colour)
 
 
 ## The team-coloured spot on the ground under a unit of radius `r`.
@@ -601,12 +601,12 @@ static func draw_spot(canvas: CanvasItem, at: Vector2, zoom: float, r: float, te
 
 
 ## Armour ring and shield icon (see _draw_extra).
-static func draw_gear(canvas: CanvasItem, at: Vector2, zoom: float, r: float, armor: Equipment.Armor,
-		shield: Equipment.Shield, facing_: float, team_colour: Color) -> void:
-	if armor != Equipment.Armor.NONE:
-		var width := 0.5 + Equipment.tier(armor) * 0.75
-		canvas.draw_arc(at, (r + 1.5) * zoom, 0.0, TAU, 24, Equipment.armor_colour(armor), width * zoom)
-	if shield != Equipment.Shield.NONE:
+static func draw_gear(canvas: CanvasItem, at: Vector2, zoom: float, r: float, armor_: Equipment.Armor,
+		shield_: Equipment.Shield, facing_: float, team_colour: Color) -> void:
+	if armor_ != Equipment.Armor.NONE:
+		var width := 0.5 + Equipment.tier(armor_) * 0.75
+		canvas.draw_arc(at, (r + 1.5) * zoom, 0.0, TAU, 24, Equipment.armor_colour(armor_), width * zoom)
+	if shield_ != Equipment.Shield.NONE:
 		var offset := Vector2(r * 0.55, -r * 0.65).rotated(facing_) * zoom
 		Sprites.draw_centred(canvas, "icons/shield", at + offset, 0.0, team_colour, 0.3 * zoom)
 

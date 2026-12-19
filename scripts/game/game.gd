@@ -8,10 +8,11 @@ extends Node2D
 signal stock_changed(stock: PackedInt32Array)
 ## Local: this player's population and cap changed.
 signal pop_changed(workers: int, worker_cap: int, troops: int, troop_cap: int)
-## Local: whether one of our workers is selected (the build menu needs one).
-signal worker_selected_changed(selected: bool)
 ## Local: the building this player selected, or null (for the info panel).
 signal building_selected_changed(building: Building)
+## Local: what this player is looking at that isn't theirs (a resource, a
+## goods pile, an animal, an enemy unit or building), or null.
+signal inspected_changed(target: Node2D)
 ## Local: the match is over for this player (won or lost). See defeat().
 signal match_ended(won: bool)
 
@@ -75,9 +76,10 @@ var _dragging := false
 var _camera_placed := false
 ## Local: BuildingTypes id being placed, or -1.
 var _placing := -1
-var _worker_selected := false
 ## Local: the building this player has selected (one at a time), or null.
 var _selected_building: Building = null
+## Local: what was clicked that isn't ours (see inspected_changed), or null.
+var _inspected: Node2D = null
 ## Local: which wall the door of the building being placed goes in.
 var _placing_side := Building.Side.BOTTOM
 ## Server only: last population [pop, cap] sent per peer.
@@ -150,8 +152,6 @@ func _ready() -> void:
 	move_child(floors, get_node("Ground").get_index() + 1)  # Above the grass, below everything else.
 
 
-## Checked every frame so the build menu also closes when the selected
-## workers die.
 func _process(delta: float) -> void:
 	_demolish_tick(delta)
 	if multiplayer.has_multiplayer_peer() and multiplayer.is_server():
@@ -159,16 +159,11 @@ func _process(delta: float) -> void:
 		if _pop_timer <= 0.0:
 			_pop_timer = POP_SEND_INTERVAL
 			_send_pop()
-	var has_worker := false
-	for unit: Unit in units.get_children():
-		if unit is Worker and unit.selected and unit.is_mine():
-			has_worker = true
-			break
-	if has_worker != _worker_selected:
-		_worker_selected = has_worker
-		worker_selected_changed.emit(has_worker)
-		if not has_worker:
-			cancel_placing()
+	# Placing needs a builder: stop when the selected workers die or go.
+	if _placing != -1 and not selected_units().any(func(unit: Unit) -> bool: return unit is Worker):
+		cancel_placing()
+	if _inspected != null and (not is_instance_valid(_inspected) or _inspected.is_queued_for_deletion()):
+		_set_inspected(null)
 
 
 ## Centre the camera on our base the first time one of our units appears.
@@ -228,6 +223,7 @@ func _add_player(peer_id: int) -> void:
 	for loadout: Array in STARTING_TROOPS:
 		_spawn_unit(UNIT_SCENE, peer_id, team, _base_spot(base, loadout[3]), loadout)
 	for i in WORKERS_PER_PLAYER:
+		@warning_ignore("integer_division")
 		_spawn_unit(WORKER_SCENE, peer_id, team, _base_spot(base, Vector2i(i - WORKERS_PER_PLAYER / 2, 1)))
 	var king := _spawn_unit(KING_SCENE, peer_id, team, _base_spot(base, KING_LOADOUT[3]), KING_LOADOUT)
 	king.tree_exiting.connect(_on_king_exiting.bind(king))
@@ -622,10 +618,6 @@ func _unhandled_input(event: InputEvent) -> void:
 	if _placing != -1 and _placement_input(event):
 		get_viewport().set_input_as_handled()
 		return
-	if event is InputEventKey and event.pressed and not event.echo \
-			and (event as InputEventKey).physical_keycode == KEY_C and _cancel_selected_building():
-		get_viewport().set_input_as_handled()
-		return
 	if event is InputEventMouseButton:
 		var mb := event as InputEventMouseButton
 		if mb.button_index == MOUSE_BUTTON_LEFT:
@@ -682,7 +674,7 @@ func _placement_input(event: InputEvent) -> bool:
 		var key := (event as InputEventKey).physical_keycode
 		if key == KEY_Q or key == KEY_E:
 			# Q turns the door anticlockwise, E clockwise.
-			_placing_side = wrapi(_placing_side + (1 if key == KEY_E else -1), 0, 4)
+			_placing_side = wrapi(_placing_side + (1 if key == KEY_E else -1), 0, 4) as Building.Side
 			_update_ghost()
 			return true
 	# Stone walls: press where the wall starts, drag, release to place.
@@ -718,6 +710,7 @@ func _placement_input(event: InputEvent) -> bool:
 
 func _ghost_origin() -> Vector2i:
 	var size := BuildingTypes.size_of(_placing)
+	@warning_ignore("integer_division")
 	return NavGrid.cell_of(get_global_mouse_position()) - size / 2
 
 
@@ -802,14 +795,41 @@ func _select(from: Vector2, to: Vector2, add: bool) -> void:
 		elif not add:
 			unit.selected = false
 	# A click on one of our buildings, with no unit under it, selects the
-	# building instead (for C / Delete).
+	# building instead (for its commands). A click on anything else only
+	# shows what it is.
 	var building := _building_at(to) if is_click and not any_unit and not add else null
+	var inspected: Node2D = null
 	if building and building.owner_peer != multiplayer.get_unique_id():
+		inspected = building
 		building = null
+	elif is_click and not any_unit and not add and building == null:
+		inspected = _thing_at(to)
 	_selected_point = to
 	if building is StoneWall:  # Walls are selected block by block.
 		(building as StoneWall).selected_block = (building as StoneWall).block_index_at(to)
 	_set_selected_building(building)
+	if inspected != null or not add:
+		_set_inspected(inspected)
+
+
+## What isn't ours under `point`: a unit or animal, a goods pile, then a
+## resource. Null if none.
+func _thing_at(point: Vector2) -> Node2D:
+	var enemy := _enemy_at(point)
+	if enemy:
+		return enemy
+	var pile := _pile_at(point)
+	if pile:
+		return pile
+	return _resource_at(point)
+
+
+func _set_inspected(target: Node2D) -> void:
+	if target == _inspected:
+		return
+	_inspected = target
+	overlay.inspected = target
+	inspected_changed.emit(target)
 
 
 ## Double click (or Ctrl + click) on one of our units: select every unit of
@@ -833,17 +853,26 @@ func _select_kind_on_screen(point: Vector2, add: bool) -> bool:
 		elif not add and unit.is_mine():
 			unit.selected = false
 	_set_selected_building(null)
+	_set_inspected(null)
 	return true
 
 
-## Local: [the selected building or null, where it was clicked]. The wall
-## menu reads it.
-func selected_building() -> Array:
-	return [_selected_building if is_instance_valid(_selected_building) else null, _selected_point]
+## Local: the building this player has selected, or null.
+func selected_building() -> Building:
+	return _selected_building if is_instance_valid(_selected_building) and not _selected_building.is_queued_for_deletion() else null
+
+
+## Local: our selected units, in tree order.
+func selected_units() -> Array[Unit]:
+	var result: Array[Unit] = []
+	for unit: Unit in units.get_children():
+		if unit.selected and unit.is_mine() and not unit.is_queued_for_deletion():
+			result.append(unit)
+	return result
 
 
 ## Local: asks the server for a keep door in the selected stone wall, where
-## it was clicked (the wall menu's "Door" button).
+## it was clicked (the command card's "Door" button).
 func add_keep_door() -> void:
 	var wall := _selected_building as StoneWall if is_instance_valid(_selected_building) else null
 	if wall:
@@ -916,12 +945,12 @@ func _demolish_tick(delta: float) -> void:
 		_set_selected_building(null)
 
 
-func _cancel_selected_building() -> bool:
+## The command card's Cancel (C): drops the selected unfinished building.
+func cancel_selected_building() -> void:
 	if not is_instance_valid(_selected_building) or _selected_building.is_complete:
-		return false
+		return
 	_request_remove_selected()
 	_set_selected_building(null)
-	return true
 
 
 ## A stone wall loses only its selected block; any other building goes.
@@ -1013,9 +1042,8 @@ func is_mounting(unit: Unit) -> bool:
 
 func _selected_names() -> PackedStringArray:
 	var names: PackedStringArray = []
-	for unit: Unit in units.get_children():
-		if unit.selected and unit.is_mine():
-			names.append(unit.name)
+	for unit in selected_units():
+		names.append(unit.name)
 	return names
 
 
@@ -1081,6 +1109,16 @@ func request_move(unit_names: PackedStringArray, point: Vector2) -> void:
 	var slots := Formation.plan(ordered, point)
 	for unit in ordered:
 		unit.command_move(slots[unit])
+
+
+## Runs on the server. The sender's units drop every order and stand still
+## (their queues are cleared too, see _owned_units).
+@rpc("any_peer", "call_local", "reliable")
+func request_stop(unit_names: PackedStringArray) -> void:
+	if not multiplayer.is_server():
+		return
+	for unit in _owned_units(unit_names):
+		unit.command_move(unit.position)
 
 
 ## Runs on the server. Only the sender's own units, only against an enemy.

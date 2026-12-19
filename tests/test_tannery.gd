@@ -71,7 +71,9 @@ func _process(_delta: float) -> bool:
 	_most_queued = maxi(_most_queued, _tannery.queued())
 	var wolf := Animal.FOOD[Animal.Species.WOLF]
 	var deer := Animal.FOOD[Animal.Species.DEER]
+	@warning_ignore("integer_division")
 	var food := wolf / 2 + deer
+	@warning_ignore("integer_division")
 	var metal := wolf / 2
 	if _received[ResourceNode.Type.FOOD] == food and _received[ResourceNode.Type.METAL] == metal:
 		_check(_most_queued >= 1, "carcasses waited in the tannery's queue")
