@@ -1431,8 +1431,10 @@ func _can_fill(producer: Producer, cost: PackedInt32Array) -> bool:
 
 
 ## Units leave the tree when they die (hp <= 0) and also when their player
-## leaves; only a death frees the slot for a new one.
-func _on_produced_unit_exiting(unit: Unit, producer: Producer, slot: int) -> void:
+## leaves; only a death frees the slot for a new one. `producer` is untyped:
+## it may have been destroyed (freed) before the unit dies, and a typed
+## parameter would make the signal call itself fail.
+func _on_produced_unit_exiting(unit: Unit, producer, slot: int) -> void:
 	if unit.hp <= 0 and is_instance_valid(producer) and not producer.is_queued_for_deletion():
 		_fill_slot(producer, slot, producer.respawn_delay)
 
