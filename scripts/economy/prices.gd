@@ -71,8 +71,7 @@ static func starting_stock() -> PackedInt32Array:
 
 ## A full-length cost array from a (maybe shorter) list.
 static func _from(listed: Array) -> PackedInt32Array:
-	var cost := PackedInt32Array()
-	cost.resize(ResourceNode.TYPE_NAMES.size())
+	var cost := ResourceNode.no_goods()
 	for type in mini(listed.size(), cost.size()):
 		cost[type] = listed[type]
 	return cost

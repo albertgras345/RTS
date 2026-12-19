@@ -107,9 +107,7 @@ var _turn := 0
 func _ready() -> void:
 	add_to_group("carts")
 	if cargo.size() != ResourceNode.TYPE_NAMES.size():
-		var empty := PackedInt32Array()
-		empty.resize(ResourceNode.TYPE_NAMES.size())
-		cargo = empty
+		cargo = ResourceNode.no_goods()
 	if gear_cargo.size() != Gear.count():
 		gear_cargo = Gear.empty()
 	super()
@@ -441,7 +439,7 @@ func _carcass_job() -> bool:
 ## Free places in an own working tannery's queue, less the carcasses other
 ## carts are bringing it. 0 for anyone else's.
 func _room_in(tannery: Tannery) -> int:
-	if tannery.owner_peer != owner_peer or not tannery.is_working() or tannery.is_queued_for_deletion():
+	if tannery.owner_peer != owner_peer or not tannery.is_working():
 		return 0
 	var room := Tannery.QUEUE_SIZE - tannery.queued()
 	for cart: Cart in get_tree().get_nodes_in_group("carts"):
@@ -461,18 +459,9 @@ func _claimed(carcass: Carcass) -> bool:
 ## The tannery our carcass goes to: the chosen one while it has room, else
 ## the nearest own one with room. Null if none.
 func _find_tannery() -> Tannery:
-	if is_instance_valid(_tannery) and _room_in(_tannery) > 0:
-		return _tannery
-	_tannery = null
-	var best_dist := INF
-	for camp: Camp in get_tree().get_nodes_in_group("camps"):
-		var tannery := camp as Tannery
-		if tannery == null or _room_in(tannery) <= 0:
-			continue
-		var dist := position.distance_squared_to(tannery.centre())
-		if dist < best_dist:
-			_tannery = tannery
-			best_dist = dist
+	if not (is_instance_valid(_tannery) and _room_in(_tannery) > 0):
+		_tannery = Building.nearest_working(get_tree(), &"camps", owner_peer, position,
+				func(camp: Building) -> bool: return camp is Tannery and _room_in(camp as Tannery) > 0) as Tannery
 	return _tannery
 
 
@@ -550,8 +539,7 @@ func _supply_job() -> bool:
 	var best: Forge = null
 	var best_want := PackedInt32Array()
 	for forge: Forge in get_tree().get_nodes_in_group("forges"):
-		if forge.owner_peer != owner_peer or not forge.is_working() or forge.is_queued_for_deletion() \
-				or not serves(forge):
+		if forge.owner_peer != owner_peer or not forge.is_working() or not serves(forge):
 			continue
 		var need := forge.wants()
 		for cart: Cart in get_tree().get_nodes_in_group("carts"):
@@ -613,16 +601,7 @@ func _gear_job() -> bool:
 
 ## Our nearest working armoury, or null.
 func _nearest_armoury() -> Armoury:
-	var best: Armoury = null
-	var best_dist := INF
-	for armoury: Armoury in get_tree().get_nodes_in_group("armouries"):
-		if armoury.owner_peer != owner_peer or not armoury.is_working() or armoury.is_queued_for_deletion():
-			continue
-		var dist := position.distance_squared_to(armoury.centre())
-		if dist < best_dist:
-			best = armoury
-			best_dist = dist
-	return best
+	return Building.nearest_working(get_tree(), &"armouries", owner_peer, position) as Armoury
 
 
 ## Where what we carry goes: gear to an armoury, a supply run to its forge,
@@ -633,22 +612,26 @@ func _drop_target() -> Building:
 		if armoury:
 			return armoury
 	if load_total() > 0:
-		if is_instance_valid(_dest) and _dest.is_working() and not _dest.is_queued_for_deletion():
+		if is_instance_valid(_dest) and _dest.is_working():
 			return _dest
 		if is_instance_valid(home) and home.is_working():
 			return home
 	return null
 
 
-## The own camp (on our route, if any) holding the most of what we haul;
-## failing that, without a route, the nearest goods pile close to our storage.
+## The own camp (on our route, if any) whose goods we need most (see
+## _camp_score); failing that, without a route, the nearest goods pile close
+## to our storage.
 func _best_camp():
 	var best = null
+	var best_score := 0.0
 	for camp: Camp in get_tree().get_nodes_in_group("camps"):
-		if camp.owner_peer != owner_peer or not camp.is_complete or haulable(camp) == 0 or not serves(camp):
+		if camp.owner_peer != owner_peer or not camp.is_complete or not serves(camp):
 			continue
-		if best == null or haulable(camp) > haulable(best):
+		var score := _camp_score(camp)
+		if score > best_score:
 			best = camp
+			best_score = score
 	if best or not is_instance_valid(home) or not route.is_empty():
 		return best
 	var best_dist := GoodsPile.AUTO_PICKUP_RANGE
@@ -658,6 +641,26 @@ func _best_camp():
 			best = pile
 			best_dist = dist
 	return best
+
+
+## How much a trip to `camp` is worth: what it holds for us, less what the
+## carts already going there will take, up to one load, with each resource
+## counted for more the less of it our storage has. Without this the biggest
+## heap (usually wood) always won and food could wait in its camp forever.
+func _camp_score(camp: Camp) -> float:
+	var left := haulable(camp)
+	for cart: Cart in get_tree().get_nodes_in_group("carts"):
+		if cart != self and cart._camp == camp and cart.state() == State.TO_CAMP:
+			left -= CAPACITY
+	if left <= 0:
+		return 0.0
+	var score := 0.0
+	for type in camp.stored.size():
+		if goods == ALL_GOODS or goods == type:
+			var in_stock: int = home.stored[type] if is_instance_valid(home) else 0
+			score += camp.stored[type] * float(CAPACITY) / (CAPACITY + in_stock)
+	# Only one load (of what the others leave) comes back from this trip.
+	return score * mini(left, CAPACITY) / haulable(camp)
 
 
 ## Takes the biggest heaps first until full. From our storage, only what
@@ -704,16 +707,7 @@ func _load_from(camp) -> void:
 ## Our storage was demolished: move to another finished storage of ours, or
 ## none (the cart then waits).
 func _find_new_home() -> Storage:
-	var best: Storage = null
-	var best_dist := INF
-	for storage: Storage in get_tree().get_nodes_in_group("storages"):
-		if storage.owner_peer != owner_peer or not storage.is_working():
-			continue
-		var dist := position.distance_squared_to(storage.centre())
-		if dist < best_dist:
-			best = storage
-			best_dist = dist
-	return best
+	return Building.nearest_working(get_tree(), &"storages", owner_peer, position) as Storage
 
 
 func _unload_into(target: Building) -> void:
@@ -726,9 +720,7 @@ func _unload_into(target: Building) -> void:
 			(target as Forge).store(type as ResourceNode.Type, cargo[type])
 		elif target is Storage:
 			(target as Storage).store(type as ResourceNode.Type, cargo[type])
-	var empty := PackedInt32Array()
-	empty.resize(ResourceNode.TYPE_NAMES.size())
-	cargo = empty
+	cargo = ResourceNode.no_goods()
 	_drop_supply()
 
 

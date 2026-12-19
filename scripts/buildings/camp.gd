@@ -23,9 +23,7 @@ const KIND_NAMES: Array[String] = ["Lumber camp", "Quarry", "Food gatherer", "Mi
 func _ready() -> void:
 	add_to_group("camps")
 	if stored.size() != ResourceNode.TYPE_NAMES.size():
-		var empty := PackedInt32Array()
-		empty.resize(ResourceNode.TYPE_NAMES.size())
-		stored = empty
+		stored = ResourceNode.no_goods()
 	super()
 
 

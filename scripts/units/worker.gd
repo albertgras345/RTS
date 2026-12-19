@@ -285,17 +285,8 @@ func _find_new_resource(skip: ResourceNode = null) -> bool:
 
 
 func _nearest_camp(type: ResourceNode.Type) -> Camp:
-	var best: Camp = null
-	var best_dist := INF
-	for camp: Camp in get_tree().get_nodes_in_group("camps"):
-		if camp.owner_peer != owner_peer or camp.is_queued_for_deletion() \
-				or not camp.is_working() or not camp.accepts_type(type):
-			continue
-		var dist := position.distance_to(camp.centre())
-		if dist < best_dist:
-			best = camp
-			best_dist = dist
-	return best
+	return Building.nearest_working(get_tree(), &"camps", owner_peer, position,
+			func(camp: Building) -> bool: return (camp as Camp).accepts_type(type)) as Camp
 
 
 func _draw_extra() -> void:

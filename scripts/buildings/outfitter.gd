@@ -63,7 +63,7 @@ static func best_armoury(unit: Unit, loadout: Array) -> Armoury:
 	var best: Armoury = null
 	var best_dist := INF
 	for armoury: Armoury in unit.get_tree().get_nodes_in_group("armouries"):
-		if armoury.owner_peer != unit.owner_peer or not armoury.is_working() or armoury.is_queued_for_deletion():
+		if armoury.owner_peer != unit.owner_peer or not armoury.is_working():
 			continue
 		var has_some := false
 		for item in need:

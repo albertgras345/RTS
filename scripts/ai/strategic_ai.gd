@@ -253,12 +253,12 @@ func _deficit(weights: Dictionary, type: int) -> float:
 	return weights[type] * _gathering.size() - count
 
 
-## The type with the largest deficit (`sign` -1) or surplus (`sign` 1).
-func _most_wanted(weights: Dictionary, sign: int) -> int:
+## The type with the largest deficit (`direction` -1) or surplus (`direction` 1).
+func _most_wanted(weights: Dictionary, direction: int) -> int:
 	var best := -1
 	var best_value := -INF
 	for type: int in weights:
-		var value := _deficit(weights, type) * -sign
+		var value := _deficit(weights, type) * -direction
 		if value > best_value:
 			best = type
 			best_value = value

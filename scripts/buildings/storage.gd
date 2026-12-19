@@ -60,9 +60,7 @@ func _process(_delta: float) -> void:
 func _ready() -> void:
 	add_to_group("storages")
 	if stored.size() != ResourceNode.TYPE_NAMES.size():
-		var empty := PackedInt32Array()
-		empty.resize(ResourceNode.TYPE_NAMES.size())
-		stored = empty
+		stored = ResourceNode.no_goods()
 	super()
 
 

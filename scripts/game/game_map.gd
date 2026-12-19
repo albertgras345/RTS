@@ -296,14 +296,6 @@ func _paint(cell: Vector2i, kind: Terrain) -> void:
 		terrain[cell.y * size.x + cell.x] = kind
 
 
-func _near_spawn(cell: Vector2i, radius: int) -> bool:
-	for spawn in spawns:
-		var d := (cell - spawn).abs()
-		if maxi(d.x, d.y) <= radius:
-			return true
-	return false
-
-
 ## Obstacles never reach into a base.
 func _clear_bases() -> void:
 	for spawn in spawns:
