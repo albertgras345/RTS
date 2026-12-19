@@ -37,9 +37,9 @@ const CART := [60, 0, 20, 0]
 ## comes out (a slot waits until its owner can pay). Troops come out naked:
 ## their gear is made by the forge.
 const UNITS := {
-	"Villager": [0, 0, 40, 0],
-	"Troop": [0, 0, 60, 5],
-	"Horse": [0, 0, 50, 0],
+	"Villager": [10, 0, 30, 0],
+	"Troop": [15, 0, 40, 5],
+	"Horse": [0, 0, 40, 0],
 }
 ## Gear costs and forging times are in Gear (COSTS, TIMES): the forge reads
 ## them, and BuildingTypes (which Prices reads) loads the forge.

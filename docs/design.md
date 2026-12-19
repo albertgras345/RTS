@@ -58,7 +58,7 @@ Buildings are **walled enclosures**, not solid blocks: a rectangle of wall block
 Everything is paid for (`Prices`), out of the player's **stock**: what has reached a storage, plus the **starting stock** every player begins with (wood 400, stone 150, food 200, metal 60). The starting stock sits in no building, so it can't be stolen or lost; spending takes goods out of the storages first.
 
 - **Buildings** are paid when the blueprint is placed (`Game.buy_building`, used by players and the AI). Cancelling gives nothing back. Stone walls cost 20 stone **per block**.
-- **Units** are paid when they come out: villager 40 food, troop 60 food + 5 metal (naked: gear is forged), horse 50 food. A slot that can't be paid waits ("waiting: population cap or goods") and tries again every second.
+- **Units** are paid when they come out: villager 10 wood + 30 food, troop 15 wood + 40 food + 5 metal (naked: gear is forged), horse 40 food. A slot that can't be paid waits ("waiting: population cap or goods") and tries again every second.
 - **Carts**: each storage's first cart is free; extra carts cost 60 wood + 20 food.
 - **Research** costs its topic's price when it starts (table under Research).
 - The debug menu's "Free buildings" (buildings, carts, units) and "Free upgrades" (research) switch prices off for testing.
