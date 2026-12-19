@@ -125,11 +125,17 @@ var _my_tiers := PackedInt32Array([Gear.BASE_TIER, Gear.BASE_TIER])
 var _defeated: Array[int] = []
 ## Where this player's king look is read from (tests point it elsewhere).
 var king_look_path := KingLook.SAVE_PATH
+## Server only: what each player did, for the end screen.
+var stats := MatchStats.new()
+## Local: the stats the server sent with our result (MatchStats.snapshot).
+var last_stats := {}
 
 
 func _ready() -> void:
 	add_to_group("game")
 	units.child_entered_tree.connect(_on_unit_added)
+	stats.name = "MatchStats"
+	add_child(stats)
 	order_queue.name = "OrderQueue"
 	order_queue.game = self
 	add_child(order_queue)
@@ -179,6 +185,12 @@ func _on_unit_added(node: Node) -> void:
 		camera.position = unit.position
 
 
+## Server only: a player's unit died (not one removed when its player left).
+func _on_unit_exiting(unit: Unit) -> void:
+	if unit.hp <= 0 and not match_over:
+		stats.count(unit.owner_peer, "units_lost")
+
+
 ## Called by main.gd on the host once the server is up.
 func start_server() -> void:
 	var map_id := map_choice if map_choice >= 0 else randi() % GameMap.NAMES.size()
@@ -214,6 +226,7 @@ func _add_player(peer_id: int) -> void:
 	var team := _free_team()
 	_teams[peer_id] = team
 	_stock[peer_id] = Prices.starting_stock()
+	stats.add_player(peer_id, "AI" if peer_id == AI_PEER_ID else "Host" if peer_id == 1 else "Player %d" % _teams.size())
 	var base := _spawn_cell(team)
 	if peer_id > 1:
 		_receive_map.rpc_id(peer_id, map.id, map.size_id, map.map_seed)
@@ -249,6 +262,7 @@ func _spawn_unit(scene: PackedScene, peer_id: int, team: int, pos: Vector2, load
 	unit.team = team
 	unit.hp = unit.max_hp()
 	unit.position = pos
+	unit.tree_exiting.connect(_on_unit_exiting.bind(unit))  # Before any other handler (a king's defeat).
 	units.add_child(unit, true)
 	return unit
 
@@ -293,6 +307,7 @@ func stock_of(peer_id: int) -> PackedInt32Array:
 func spend(peer_id: int, cost: PackedInt32Array) -> bool:
 	if not _stock.has(peer_id) or not Prices.can_afford(_stock[peer_id], cost):
 		return false
+	stats.spent(peer_id, cost)
 	for type in cost.size():
 		_stock[peer_id][type] -= cost[type]
 		var left := cost[type]
@@ -399,6 +414,7 @@ func _on_researched(topic: int, church: Church) -> void:
 	var tiers := tiers_of(peer_id)
 	tiers[Research.track(topic)] = maxi(tiers[Research.track(topic)], Research.tier(topic))
 	_tiers[peer_id] = tiers
+	stats.count(peer_id, "research")
 	if peer_id > 0 and _is_connected(peer_id):
 		_receive_tiers.rpc_id(peer_id, tiers)
 
@@ -503,6 +519,7 @@ func defeat(peer_id: int) -> void:
 	if left.size() <= 1:
 		for player in left:
 			_send_result(player, true)
+		stats.stop()
 		if has_node("AI"):
 			get_node("AI").queue_free()
 		_freeze.rpc()
@@ -520,12 +537,13 @@ func _is_connected(peer_id: int) -> bool:
 
 func _send_result(peer_id: int, won: bool) -> void:
 	if peer_id > 0 and _is_connected(peer_id):
-		_show_result.rpc_id(peer_id, won)
+		_show_result.rpc_id(peer_id, won, stats.snapshot())
 
 
 ## Runs on the player whose match is over (the host included).
 @rpc("authority", "call_local", "reliable")
-func _show_result(won: bool) -> void:
+func _show_result(won: bool, match_stats: Dictionary = {}) -> void:
+	last_stats = match_stats
 	if not won:
 		is_out = true
 		_clear_local_selection()
@@ -1204,6 +1222,7 @@ func _run_stable(stable: Stable) -> void:
 		if stable.count_riderless() < Stable.MAX_HORSES and charge(stable.owner_peer, Prices.of_unit("Horse")):
 			var spot := stable.centre() + Vector2(randf_range(-10.0, 10.0), randf_range(-10.0, 10.0))
 			var horse := _spawn_unit(HORSE_SCENE, stable.owner_peer, stable.team, spot)
+			stats.count(stable.owner_peer, "units_made")
 			horse.set_meta("home", stable)
 			_send_to_rally(horse, stable)
 
@@ -1275,6 +1294,7 @@ func _on_storage_completed(storage: Storage) -> void:
 ## dies if the storage still has no cart.
 func _spawn_cart(storage: Storage) -> void:
 	var cart: Cart = _spawn_unit(CART_SCENE, storage.owner_peer, storage.team, storage.centre())
+	stats.count(storage.owner_peer, "units_made")
 	cart.home = storage
 	cart.tree_exiting.connect(_on_cart_exiting.bind(cart))
 	storage.set_cart_state(Storage.CART_OUT)
@@ -1395,6 +1415,7 @@ func _fill_slot(producer: Producer, slot: int, delay: float) -> void:
 		return
 	var spot := producer.centre() + Vector2(randf_range(-6.0, 6.0), randf_range(-6.0, 6.0))
 	var unit := _spawn_unit(producer.unit_scene, producer.owner_peer, producer.team, spot, producer.loadout_of(slot))
+	stats.count(producer.owner_peer, "units_made")
 	unit.set_meta("home", producer)
 	var barracks := producer as Barracks
 	if barracks:
@@ -1515,8 +1536,11 @@ func place_building(peer_id: int, type_id: int, origin: Vector2i, door_side := 0
 	var building := BuildingTypes.instantiate(type_id, origin, peer_id, _teams[peer_id], size)
 	building.door_side = clampi(door_side, 0, 3)
 	building.destroyed.connect(_release_building.bind(building))
+	building.destroyed.connect(stats.count.bind(peer_id, "buildings_lost"))
+	building.completed.connect(stats.count.bind(peer_id, "buildings_built"))
 	if building is Storage:
 		(building as Storage).received.connect(add_stock)
+		(building as Storage).received.connect(stats.banked)
 		(building as Storage).taken.connect(_on_storage_taken)
 		building.completed.connect(_on_storage_completed.bind(building))
 	elif building is Producer:

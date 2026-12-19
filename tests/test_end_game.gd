@@ -7,6 +7,8 @@ extends SceneTree
 ##     else is removed, everything is frozen and orders are refused.
 ##  3. A new match: the host surrenders and gets "lost"; again nothing is
 ##     removed and the match freezes.
+##  4. The result carries the match stats (a column per player in the end
+##     screen): the AI's dead king counts as a unit lost, our spending too.
 
 const PORT := 17790
 
@@ -38,6 +40,7 @@ func _process(_delta: float) -> bool:
 			_check(load("res://scripts/ui/unit_panel.gd").unit_name(kings[0]) == "King", "the panel should call him King")
 			if ai_king == null:
 				return _finish()
+			_game.spend(1, Prices.of_building(0))  # Spend something.
 			# 2. Kill the AI's king.
 			_units_before = _game.units.get_child_count()
 			ai_king.take_damage(10000, null)
@@ -58,6 +61,17 @@ func _process(_delta: float) -> bool:
 			_check(not _game.is_active(1), "nobody plays once the match is over")
 			_check(troop.position == before, "orders should be refused after the match")
 			_check(_main.get_node("EndScreen").visible, "the result window should show")
+			# 4. Stats.
+			var players: Array = _game.last_stats.get("players", [])
+			_check(players.size() == 2, "stats should have both players, got %s" % [_game.last_stats])
+			for entry: Dictionary in players:
+				if entry["peer"] == _game.AI_PEER_ID:
+					_check(entry["units_lost"] == 1, "the AI lost one unit (its king), got %d" % entry["units_lost"])
+				else:
+					_check(MatchStats.cell(entry, "spent") == str(Gear.total(Prices.of_building(0))), "our spending counted, got %s" % MatchStats.cell(entry, "spent"))
+			var table: GridContainer = _main.get_node("EndScreen").find_child("Stats", true, false)
+			_check(table != null and table.columns == 3 and table.get_child_count() == 3 * (MatchStats.ROWS.size() + 1),
+				"the end screen should show a stats table with a column per player")
 			_main.get_node("EndScreen").view_map()
 			_check(_main.get_node("EndScreen").is_reviewing(), "View map leaves the corner button")
 			# 3. A fresh match, then surrender.

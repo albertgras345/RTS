@@ -243,6 +243,8 @@ Two separate layers:
 - A player **loses** when their king dies, when they surrender (Esc menu) or when they leave. Nothing of theirs is removed: their units stop where they stand and can't be ordered, and their buildings stop producing.
 - When only one player is left, they **win** and the match **freezes** for everyone: units, buildings, piles and resources stay exactly as they were. Each player gets a "You won" / "You lost" window with **Return** (main menu) and **View map**, which closes the window so they can look round with the camera (WASD, wheel), with a small "Return to menu" button in the top-right corner. If the host returns to the menu, the others keep their frozen map.
 - With 3 or more players, a defeated player sees "You lost" while the others play on.
+- **Match stats** (`MatchStats`, server side): the result window shows the match time and a table with a column per player (yours first): units made (from houses, barracks, stables and carts), units lost, buildings built and lost (to damage), research done, wood/stone/food/metal gathered (what reached a storage) and goods spent. The server sends it with each player's result.
+- **The AI plays for the king**: it guards its own king and, when it attacks, marches on the enemy king (see AI).
 
 ## Open questions
 
