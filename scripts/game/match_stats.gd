@@ -24,8 +24,7 @@ func stop() -> void:
 
 
 func _blank(player_name: String) -> Dictionary:
-	var zero := PackedInt32Array()
-	zero.resize(ResourceNode.TYPE_NAMES.size())
+	var zero := ResourceNode.no_goods()
 	return {
 		"name": player_name, "gathered": zero, "spent": zero.duplicate(),
 		"units_made": 0, "units_lost": 0,

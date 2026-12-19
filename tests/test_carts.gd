@@ -6,6 +6,8 @@ extends SceneTree
 ##  2. A priority pickup from an enemy camp with its walls up fails: the
 ##     cart can't get in and goes back to its loop with nothing stolen.
 ##  3. Once the enemy door is broken, the same order steals the stone.
+##  4. Choosing a camp: a small food heap beats a full wood camp while the
+##     storage is full of wood but has no food.
 
 const CART_SCENE := preload("res://scenes/units/cart.tscn")
 const MAX_FRAMES := 12000
@@ -71,6 +73,7 @@ func _process(_delta: float) -> bool:
 		2:  # Door broken: steal the stone.
 			if _received[ResourceNode.Type.STONE] == 30:
 				_check(_enemy_camp.total() == 0, "enemy camp should be empty after the theft")
+				_check_scarce_first()
 				_finish()
 				return true
 	if _frames >= MAX_FRAMES:
@@ -79,6 +82,19 @@ func _process(_delta: float) -> bool:
 		_finish()
 		return true
 	return false
+
+
+func _check_scarce_first() -> void:
+	var food_camp := _make(BuildingTypes.CAMP_SCENE, 1, Vector2i(4, 16), BuildingTypes.CAMP_SIZE) as Camp
+	food_camp.accepts = ResourceNode.Type.FOOD
+	_storage.get_parent().add_child(food_camp, true)
+	food_camp.store(ResourceNode.Type.FOOD, 10)
+	_own_camp.store(ResourceNode.Type.WOOD, Cart.CAPACITY)
+	_storage.store(ResourceNode.Type.WOOD, 400)
+	_check(_cart._best_camp() == food_camp, "a cart should fetch scarce food before plentiful wood")
+	_storage.store(ResourceNode.Type.FOOD, 400)
+	_storage.take(ResourceNode.Type.WOOD, 400)
+	_check(_cart._best_camp() == _own_camp, "with food in stock the bigger wood load wins")
 
 
 func _next() -> void:

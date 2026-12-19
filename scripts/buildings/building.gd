@@ -200,6 +200,23 @@ func is_working() -> bool:
 	return is_complete and fallen_fraction() < BROKEN_AT and not is_queued_for_deletion()
 
 
+## The working building of `peer_id` in `group` nearest `from` that also
+## passes `accept` (a func(Building) -> bool), or null.
+static func nearest_working(tree: SceneTree, group: StringName, peer_id: int, from: Vector2,
+		accept := Callable()) -> Building:
+	var best: Building = null
+	var best_dist := INF
+	for building: Building in tree.get_nodes_in_group(group):
+		if building.owner_peer != peer_id or not building.is_working() \
+				or (accept.is_valid() and not accept.call(building)):
+			continue
+		var dist := from.distance_squared_to(building.centre())
+		if dist < best_dist:
+			best = building
+			best_dist = dist
+	return best
+
+
 ## True if any block is missing or damaged, so workers have something to do.
 func needs_work() -> bool:
 	return next_block_to_work(centre()) != -1

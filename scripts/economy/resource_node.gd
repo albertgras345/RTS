@@ -44,6 +44,13 @@ func _exit_tree() -> void:
 		_set_nav(NavGrid.Block.OPEN)
 
 
+## A zero amount per resource type (stock, cargo, costs...).
+static func no_goods() -> PackedInt32Array:
+	var amounts := PackedInt32Array()
+	amounts.resize(TYPE_NAMES.size())
+	return amounts
+
+
 static func is_block_type(kind: int) -> bool:
 	return kind == Type.STONE or kind == Type.METAL
 

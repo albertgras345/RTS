@@ -380,9 +380,7 @@ func my_tiers() -> PackedInt32Array:
 func request_research(building_name: String, topic: int) -> void:
 	if not multiplayer.is_server():
 		return
-	var sender := multiplayer.get_remote_sender_id()
-	if sender == 0:
-		sender = 1
+	var sender := _sender()
 	start_research(sender, buildings.get_node_or_null(NodePath(building_name)) as Church, topic)
 
 
@@ -432,11 +430,9 @@ func _receive_tiers(tiers: PackedInt32Array) -> void:
 func request_loadout(building_name: String, weapon_value: int, armor_value: int, shield_value: int) -> void:
 	if not multiplayer.is_server():
 		return
-	var sender := multiplayer.get_remote_sender_id()
-	if sender == 0:
-		sender = 1
-	var barracks := buildings.get_node_or_null(NodePath(building_name)) as Barracks
-	if not is_active(sender) or barracks == null or barracks.owner_peer != sender or barracks.is_queued_for_deletion():
+	var sender := _sender()
+	var barracks := _own_building(building_name, sender) as Barracks
+	if barracks == null:
 		return
 	if weapon_value < 0 or weapon_value >= Equipment.WEAPON_STATS.size() \
 			or armor_value < 0 or armor_value >= Equipment.ARMOR_STATS.size() \
@@ -452,11 +448,9 @@ func request_loadout(building_name: String, weapon_value: int, armor_value: int,
 func request_forge_order(building_name: String, item: int) -> void:
 	if not multiplayer.is_server():
 		return
-	var sender := multiplayer.get_remote_sender_id()
-	if sender == 0:
-		sender = 1
-	var forge := buildings.get_node_or_null(NodePath(building_name)) as Forge
-	if not is_active(sender) or forge == null or forge.owner_peer != sender or forge.is_queued_for_deletion():
+	var sender := _sender()
+	var forge := _own_building(building_name, sender) as Forge
+	if forge == null:
 		return
 	if item != Forge.AUTO and not forge.can_make(item):
 		return
@@ -486,8 +480,7 @@ func is_placing() -> bool:
 func request_surrender() -> void:
 	if not multiplayer.is_server():
 		return
-	var sender := multiplayer.get_remote_sender_id()
-	defeat(sender if sender != 0 else 1)
+	defeat(_sender())
 
 
 ## Server only: a king died. Only a death counts, not the scene closing.
@@ -529,6 +522,23 @@ func defeat(peer_id: int) -> void:
 ## match not over). Requests and production check it.
 func is_active(peer_id: int) -> bool:
 	return _teams.has(peer_id) and not match_over and peer_id not in _defeated
+
+
+## Server only: the peer whose request is being handled (the host's own
+## calls arrive from 0).
+func _sender() -> int:
+	var sender := multiplayer.get_remote_sender_id()
+	return sender if sender != 0 else 1
+
+
+## Server only: `peer_id`'s building called `building_name`, or null if it
+## is gone, someone else's, or `peer_id` no longer plays.
+func _own_building(building_name: String, peer_id: int) -> Building:
+	var building := buildings.get_node_or_null(NodePath(building_name)) as Building
+	if not is_active(peer_id) or building == null or building.owner_peer != peer_id \
+			or building.is_queued_for_deletion():
+		return null
+	return building
 
 
 func _is_connected(peer_id: int) -> bool:
@@ -903,11 +913,9 @@ func add_keep_door() -> void:
 func request_keep_door(wall_name: String, point: Vector2) -> void:
 	if not multiplayer.is_server():
 		return
-	var sender := multiplayer.get_remote_sender_id()
-	if sender == 0:
-		sender = 1
-	var wall := buildings.get_node_or_null(NodePath(wall_name)) as StoneWall
-	if not is_active(sender) or wall == null or wall.owner_peer != sender or not wall.is_complete or wall.is_queued_for_deletion():
+	var sender := _sender()
+	var wall := _own_building(wall_name, sender) as StoneWall
+	if wall == null or not wall.is_complete:
 		return
 	wall.add_door_at(point)
 
@@ -985,12 +993,9 @@ func _request_remove_selected() -> void:
 func request_remove(building_name: String, wall_block := -1) -> void:
 	if not multiplayer.is_server():
 		return
-	var sender := multiplayer.get_remote_sender_id()
-	if sender == 0:
-		sender = 1
-	var building := buildings.get_node_or_null(NodePath(building_name)) as Building
-	if not is_active(sender) or building == null or building.owner_peer != sender \
-			or building.is_queued_for_deletion():
+	var sender := _sender()
+	var building := _own_building(building_name, sender)
+	if building == null:
 		return
 	if building is StoneWall and wall_block != -1:
 		_remove_wall_block(building as StoneWall, wall_block)
@@ -1154,9 +1159,7 @@ func request_attack(unit_names: PackedStringArray, target_name: String) -> void:
 
 ## Server only: the named units that belong to whoever sent the current RPC.
 func _owned_units(unit_names: PackedStringArray) -> Array[Unit]:
-	var sender := _queued_peer if _queued_peer != 0 else multiplayer.get_remote_sender_id()
-	if sender == 0:
-		sender = 1
+	var sender := _queued_peer if _queued_peer != 0 else _sender()
 	var owned: Array[Unit] = []
 	if not is_active(sender):
 		return owned  # Lost, or the match is over.
@@ -1234,12 +1237,9 @@ func _run_stable(stable: Stable) -> void:
 func request_rally(building_name: String, point: Vector2) -> void:
 	if not multiplayer.is_server():
 		return
-	var sender := multiplayer.get_remote_sender_id()
-	if sender == 0:
-		sender = 1
-	var building := buildings.get_node_or_null(NodePath(building_name)) as Building
-	if not is_active(sender) or building == null or building.owner_peer != sender or not building.can_rally() \
-			or building.is_queued_for_deletion():
+	var sender := _sender()
+	var building := _own_building(building_name, sender)
+	if building == null or not building.can_rally():
 		return
 	var on_itself := building.footprint().has_point(NavGrid.cell_of(point))
 	building.rally_point = Vector2.INF if on_itself else point
@@ -1328,9 +1328,7 @@ func _on_cart_exiting(cart: Cart) -> void:
 func request_buy_cart(building_name: String) -> void:
 	if not multiplayer.is_server():
 		return
-	var sender := multiplayer.get_remote_sender_id()
-	if sender == 0:
-		sender = 1
+	var sender := _sender()
 	buy_cart(sender, buildings.get_node_or_null(NodePath(building_name)) as Storage)
 
 
@@ -1433,8 +1431,10 @@ func _can_fill(producer: Producer, cost: PackedInt32Array) -> bool:
 
 
 ## Units leave the tree when they die (hp <= 0) and also when their player
-## leaves; only a death frees the slot for a new one.
-func _on_produced_unit_exiting(unit: Unit, producer: Producer, slot: int) -> void:
+## leaves; only a death frees the slot for a new one. `producer` is untyped:
+## it may have been destroyed (freed) before the unit dies, and a typed
+## parameter would make the signal call itself fail.
+func _on_produced_unit_exiting(unit: Unit, producer, slot: int) -> void:
 	if unit.hp <= 0 and is_instance_valid(producer) and not producer.is_queued_for_deletion():
 		_fill_slot(producer, slot, producer.respawn_delay)
 
@@ -1496,9 +1496,7 @@ func request_place(type_id: int, origin: Vector2i, unit_names: PackedStringArray
 		size := Vector2i.ZERO, queued := false) -> void:
 	if not multiplayer.is_server():
 		return
-	var sender := multiplayer.get_remote_sender_id()
-	if sender == 0:
-		sender = 1
+	var sender := _sender()
 	var building := buy_building(sender, type_id, origin, door_side, size)
 	if building == null:
 		return

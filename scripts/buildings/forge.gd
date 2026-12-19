@@ -34,9 +34,7 @@ const OUTPUT_CAP := 10
 func _ready() -> void:
 	add_to_group("forges")
 	if inputs.size() != ResourceNode.TYPE_NAMES.size():
-		var empty := PackedInt32Array()
-		empty.resize(ResourceNode.TYPE_NAMES.size())
-		inputs = empty
+		inputs = ResourceNode.no_goods()
 	if output.size() != Gear.count():
 		output = Gear.empty()
 	super()

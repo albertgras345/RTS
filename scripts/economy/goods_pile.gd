@@ -25,9 +25,7 @@ const AUTO_PICKUP_RANGE := 600.0
 func _ready() -> void:
 	add_to_group("piles")
 	if stored.size() != ResourceNode.TYPE_NAMES.size():
-		var empty := PackedInt32Array()
-		empty.resize(ResourceNode.TYPE_NAMES.size())
-		stored = empty
+		stored = ResourceNode.no_goods()
 	if gear.size() != Gear.count():
 		gear = Gear.empty()
 
