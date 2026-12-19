@@ -146,7 +146,7 @@ func _surrender() -> void:
 func _on_match_ended(won: bool) -> void:
 	pause_menu.hide()
 	pause_menu.in_match = false
-	end_screen.show_result(won)
+	end_screen.show_result(won, game.last_stats, multiplayer.get_unique_id())
 
 
 ## Return / Return to menu: leave the match and go back to the main menu.
