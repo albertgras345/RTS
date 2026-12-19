@@ -543,7 +543,7 @@ func _choose_job() -> bool:
 
 
 ## Forge supply: the own working forge that wants the most of what our
-## storage has. Only with an empty cart.
+## storage has (with the unbanked stock, see Storage.available). Only with an empty cart.
 func _supply_job() -> bool:
 	if load_total() > 0 or gear_total() > 0 or not is_instance_valid(home) or not home.is_working():
 		return false
@@ -566,7 +566,7 @@ func _supply_job() -> bool:
 		var need_total := 0
 		var want_total := 0
 		for type in need.size():
-			want[type] = mini(need[type], home.stored[type])
+			want[type] = mini(need[type], home.available(type as ResourceNode.Type))
 			need_total += need[type]
 			want_total += want[type]
 		if want_total > CAPACITY:

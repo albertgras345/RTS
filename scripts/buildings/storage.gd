@@ -91,16 +91,31 @@ func store(type: ResourceNode.Type, amount: int) -> void:
 
 
 ## Server only: removes up to `amount` of `type`, returns how much. The
-## stock goes down with it.
+## stock goes down with it. What this storage lacks comes out of the
+## owner's unbanked stock (see Game.unbanked), so the starting stock can
+## feed the forge too.
 func take(type: ResourceNode.Type, amount: int) -> int:
-	var removed := mini(amount, stored[type])
+	var from_store := mini(amount, stored[type])
+	var removed := from_store + mini(amount - from_store, _unbanked(type))
 	if removed <= 0:
 		return 0
-	var s := stored.duplicate()
-	s[type] -= removed
-	stored = s
+	if from_store > 0:
+		var s := stored.duplicate()
+		s[type] -= from_store
+		stored = s
 	taken.emit(owner_peer, type, removed)
 	return removed
+
+
+## Server only: what carts can take of `type` here: what it holds plus the
+## owner's unbanked stock.
+func available(type: ResourceNode.Type) -> int:
+	return stored[type] + _unbanked(type)
+
+
+func _unbanked(type: ResourceNode.Type) -> int:
+	var game := get_tree().get_first_node_in_group("game")
+	return game.unbanked(owner_peer, type) if game else 0
 
 
 func label() -> String:
