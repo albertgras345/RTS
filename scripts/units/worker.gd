@@ -91,6 +91,12 @@ func is_gathering() -> bool:
 	return _job == Job.TO_RESOURCE or _job == Job.GATHERING or _job == Job.TO_CAMP
 
 
+## Server only: the resource type this worker gathers, or -1 when it isn't
+## gathering. Used by the StrategicAI.
+func gathering_type() -> int:
+	return _resource_type if is_gathering() else -1
+
+
 ## Server only: the building this worker is building or repairing, or null.
 func building_site() -> Building:
 	return _site if _job == Job.BUILDING and is_instance_valid(_site) else null

@@ -55,6 +55,9 @@ const DOOR_COLOUR := Color("7a5230")
 ## Server, before adding to the tree: false places a blueprint that workers
 ## must build; true (default, used by tests) places it already finished.
 var start_complete := true
+## Its BuildingTypes.LIST index (set by BuildingTypes.instantiate, server
+## side; -1 for a building made another way).
+var type_id := -1
 
 ## Local only: whether this player has the building selected.
 var selected := false:
