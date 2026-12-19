@@ -5,8 +5,8 @@ extends Unit
 ## gatherer holds its own spot next to the resource (GatherSpots), so a
 ## group spreads over the trees or rock around where it was sent. Builds
 ## and repairs; after finishing a camp it starts gathering that camp's
-## resource. Can be sent to drop a partial load in a camp or storage, then
-## stays idle. Weak in a fight and never starts one. All of the job logic
+## resource, unless it has queued orders (they come first). Can be sent
+## to drop a partial load in a camp or storage, then stays idle. Weak in a fight and never starts one. All of the job logic
 ## runs on the server.
 
 signal deposited(peer_id: int, type: ResourceNode.Type, amount: int)
@@ -50,6 +50,9 @@ var _site: Building = null
 var _site_block := -1
 var _build_carry := 0.0
 var _drop_at: Building = null
+## True while gathering only because we finished a camp, not because we were
+## told to: queued orders come first (OrderQueue treats us as done).
+var _auto_gather := false
 
 
 ## Workers are not troops: they never carry equipment.
@@ -91,6 +94,12 @@ func is_gathering() -> bool:
 	return _job == Job.TO_RESOURCE or _job == Job.GATHERING or _job == Job.TO_CAMP
 
 
+## Server only: gathering on our own after finishing a camp. Any queued
+## order (another building to build...) takes over from this.
+func is_auto_gathering() -> bool:
+	return _auto_gather and is_gathering()
+
+
 ## Server only: the resource type this worker gathers, or -1 when it isn't
 ## gathering. Used by the StrategicAI.
 func gathering_type() -> int:
@@ -104,11 +113,13 @@ func building_site() -> Building:
 
 func command_move(point: Vector2) -> void:
 	_job = Job.NONE
+	_auto_gather = false
 	super(point)
 
 
 func command_attack(target: Unit) -> void:
 	_job = Job.NONE
+	_auto_gather = false
 	super(target)
 
 
@@ -131,6 +142,7 @@ func command_gather(resource: ResourceNode) -> void:
 func command_build(site: Building) -> void:
 	command_move(position)
 	_moving = false
+	GatherSpots.release(self)
 	_site = site
 	_site_block = -1
 	_job = Job.BUILDING
@@ -232,6 +244,7 @@ func _finish_building() -> void:
 	if carried_amount > 0 and carried_type != camp.accepts:
 		carried_amount = 0
 	_start_gathering(camp.accepts as ResourceNode.Type, camp.centre())
+	_auto_gather = true
 
 
 func _drop_off_tick(delta: float) -> void:
