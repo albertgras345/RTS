@@ -7,6 +7,9 @@ const PANEL_BORDER := Color("6b5232")
 const BUTTON_COLOUR := Color("4a3a28")
 const BUTTON_HOVER := Color("5e4a33")
 const BUTTON_PRESSED := Color("3a2d1f")
+## The current choice on the command card, and an empty slot there.
+const BUTTON_ACTIVE := Color("8a6a2e")
+const SLOT_EMPTY := Color("231b13")
 const TEXT_COLOUR := Color("f0e6d2")
 
 

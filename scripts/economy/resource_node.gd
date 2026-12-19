@@ -25,12 +25,16 @@ const ORE_COLOUR := Color("c9a15a")
 	set(value):
 		amount = value
 		queue_redraw()
+## What it held at the start, for "amount left of total". Replicated once.
+@export var total: int = -1
 
 
 func _ready() -> void:
 	add_to_group("resources")
 	if amount < 0:
 		amount = START_AMOUNT[type]
+	if total < 0:
+		total = amount
 	if is_block():
 		_set_nav(NavGrid.Block.WALL)
 

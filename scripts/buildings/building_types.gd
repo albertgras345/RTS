@@ -54,6 +54,14 @@ const LIST := [
 ]
 
 
+## Id of the type called `building_name`, or -1.
+static func id_of(building_name: String) -> int:
+	for id in LIST.size():
+		if LIST[id]["name"] == building_name:
+			return id
+	return -1
+
+
 static func size_of(id: int) -> Vector2i:
 	return LIST[id]["size"]
 
