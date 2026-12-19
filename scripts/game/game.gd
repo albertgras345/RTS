@@ -176,8 +176,10 @@ func _on_unit_added(node: Node) -> void:
 	if _camera_placed:
 		return
 	await get_tree().process_frame
+	if not is_instance_valid(node):
+		return  # Gone already (died or removed in its first frame).
 	var unit := node as Unit
-	if is_instance_valid(unit) and unit.is_mine() and not _camera_placed:
+	if unit and unit.is_mine() and not _camera_placed:
 		_camera_placed = true
 		camera.position = unit.position
 
@@ -370,17 +372,29 @@ func request_research(building_name: String, topic: int) -> void:
 	var sender := multiplayer.get_remote_sender_id()
 	if sender == 0:
 		sender = 1
-	var church := buildings.get_node_or_null(NodePath(building_name)) as Church
-	if not is_active(sender) or church == null or church.owner_peer != sender or church.is_queued_for_deletion() \
+	start_research(sender, buildings.get_node_or_null(NodePath(building_name)) as Church, topic)
+
+
+## Server only: `peer_id`'s working, idle `church` starts `topic` if it is
+## the next tier of its track, no other church of theirs is on it and they
+## can pay. Players (request_research) and the StrategicAI use it.
+func start_research(peer_id: int, church: Church, topic: int) -> bool:
+	if not is_active(peer_id) or church == null or church.owner_peer != peer_id or church.is_queued_for_deletion() \
 			or not church.is_working() or church.researching != Research.NONE \
-			or not Research.is_next(topic, tiers_of(sender)):
-		return
-	for other: Building in buildings.get_children():
-		if other is Church and other.owner_peer == sender and (other as Church).researching == topic:
-			return
-	if not charge(sender, Research.cost(topic), true):
-		return
+			or not Research.is_next(topic, tiers_of(peer_id)) or is_researching(peer_id, topic):
+		return false
+	if not charge(peer_id, Research.cost(topic), true):
+		return false
 	church.start(topic)
+	return true
+
+
+## Server only: whether one of `peer_id`'s churches is on `topic` now.
+func is_researching(peer_id: int, topic: int) -> bool:
+	for other: Building in buildings.get_children():
+		if other is Church and other.owner_peer == peer_id and (other as Church).researching == topic:
+			return true
+	return false
 
 
 ## Server only: a church finished `topic`.
@@ -1259,13 +1273,20 @@ func request_buy_cart(building_name: String) -> void:
 	var sender := multiplayer.get_remote_sender_id()
 	if sender == 0:
 		sender = 1
-	var storage := buildings.get_node_or_null(NodePath(building_name)) as Storage
-	if not is_active(sender) or storage == null or storage.owner_peer != sender or storage.is_queued_for_deletion() \
+	buy_cart(sender, buildings.get_node_or_null(NodePath(building_name)) as Storage)
+
+
+## Server only: one of `peer_id`'s working storages gets another cart, if
+## it has room and they can pay. Players (request_buy_cart) and the
+## StrategicAI use it.
+func buy_cart(peer_id: int, storage: Storage) -> bool:
+	if not is_active(peer_id) or storage == null or storage.owner_peer != peer_id or storage.is_queued_for_deletion() \
 			or not storage.is_working() or storage.count_carts() >= Storage.MAX_CARTS:
-		return
-	if not charge(sender, Prices.of_cart()):
-		return
+		return false
+	if not charge(peer_id, Prices.of_cart()):
+		return false
 	_spawn_cart(storage)
+	return true
 
 
 ## Runs on the server. Orders for the sender's selected carts: which jobs

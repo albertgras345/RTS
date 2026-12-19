@@ -81,6 +81,7 @@ static func instantiate(id: int, origin: Vector2i, peer_id: int, team: int, size
 	building.size_cells = size if is_wall(id) and size != Vector2i.ZERO else entry["size"]
 	building.position = Vector2(origin) * NavGrid.CELL
 	building.start_complete = false
+	building.type_id = id
 	if building is Camp:
 		(building as Camp).accepts = entry["accepts"]
 	if building is Producer:
